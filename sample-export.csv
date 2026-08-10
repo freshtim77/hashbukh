@@ -1,0 +1,6 @@
+date,direction,kind,asset,amount,counterparty,price_rub,proceeds_rub
+2025-02-10,in,transfer,USDT,1000,client_overseas_llc,95,
+2025-03-01,in,transfer,USDT,300,exchange_wallet_1,,
+2025-11-15,out,exchange,USDT,1000,binance_pool,88,82000
+2026-01-20,in,transfer,USDT,3000,client_nordic_studio,96,
+2026-06-05,out,exchange,USDT,3000,binance_pool,105,
