@@ -65,6 +65,59 @@ def profile():
     ]
 
 
+def pick(part, c3, kind, x, y, z):
+    """найти ровно одну грань/ребро, проходящее через точку (x, y, z)."""
+    col = part.EntityCollection(kind)
+    col.SelectByPoint(x, y, z)
+    n = col.GetCount()
+    if n != 1:
+        raise RuntimeError("по точке ({}, {}, {}) найдено объектов: {}".format(x, y, z, n))
+    return col.First()
+
+
+def thread_params(td):
+    td.allLength = False
+    td.autoDefinDr = False
+    td.dr = D_SHAFT
+    td.p = THREAD_P
+
+
+def make_thread(part, c3):
+    r = D_SHAFT / 2
+
+    # способ 1: база — цилиндрическая грань стержня, начало — левый торец, длина 44 от торца
+    try:
+        face = pick(part, c3, c3.o3d_face, THREAD_L / 2, r, 0)      # точка на стержне в зоне резьбы
+        begin = pick(part, c3, c3.o3d_face, 0, (r - CH) / 2, 0)     # левый торец (круг Ø6)
+        thr = part.NewEntity(c3.o3d_thread)
+        td = thr.GetDefinition()
+        td.SetBaseObject(face)
+        td.SetFaceBegin(begin)
+        thread_params(td)
+        td.length = THREAD_L
+        if thr.Create():
+            print("резьба: способ 1, длина", td.length, "мм от левого торца")
+            return True
+        print("  резьба способом 1 не создалась, пробую способ 2")
+    except Exception as e:
+        print("  резьба способом 1 не вышла:", e)
+
+    # способ 2: база — левая кромка цилиндра (конец фаски), длина 43 (+1 мм фаски = 44)
+    try:
+        edge = pick(part, c3, c3.o3d_edge, CH, r, 0)
+        thr = part.NewEntity(c3.o3d_thread)
+        td = thr.GetDefinition()
+        td.SetBaseObject(edge)
+        thread_params(td)
+        td.length = THREAD_L - CH
+        if thr.Create():
+            print("резьба: способ 2, длина", td.length, "мм от кромки фаски")
+            return True
+    except Exception as e:
+        print("  резьба способом 2 не вышла:", e)
+    return False
+
+
 def build(kompas, c, c3):
     doc = kompas.Document3D()
     doc.Create(False, True)
@@ -91,23 +144,11 @@ def build(kompas, c, c3):
     rd.SetSketch(sketch)
     rot.Create()
 
-    # ---------- условная резьба M8 ----------
-    try:
-        edges = part.EntityCollection(c3.o3d_edge)
-        edges.SelectByPoint(CH, D_SHAFT / 2, 0)   # кромка конца фаски на стержне
-        edge = edges.First()
-        thr = part.NewEntity(c3.o3d_thread)
-        td = thr.GetDefinition()
-        td.SetBaseObject(edge)
-        td.allLength = False
-        td.length = THREAD_L - CH
-        td.autoDefinDr = False
-        td.dr = D_SHAFT
-        td.p = THREAD_P
-        thr.Create()
-    except Exception:
+    # ---------- условная резьба M8: ТОЛЬКО от левого торца на 44 мм ----------
+    if not make_thread(part, c3):
         print("! резьба не наложилась автоматически — поставь руками:")
-        print("  Элементы оформления → Условное изображение резьбы → кликни кромку стержня, длина 44, M8")
+        print("  Элементы оформления → Условное изображение резьбы →")
+        print("  кликни ЛЕВУЮ кромку стержня (у фаски), длина 44, M8x1,25")
 
     # ---------- свойства ----------
     part.name = NAME
