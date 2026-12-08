@@ -170,6 +170,7 @@ def build(kompas, c, c3):
 
 
 def main():
+    print("материал в скрипте:", MATERIAL)
     print("подключаюсь к КОМПАСу...")
     try:
         kompas, c, c3 = connect()

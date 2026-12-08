@@ -388,6 +388,7 @@ def make_iso(kompas, app, api7, c):
 
 
 def main():
+    print("материал в скрипте:", MATERIAL)
     print("подключаюсь к КОМПАСу...")
     try:
         kompas, app, api7, c, c3 = connect()
