@@ -67,11 +67,11 @@ M6_DRILL = 5.0
 M6_THREAD_L = 18.0
 M6_CH = 1.0               # фаска 1x45
 
-# отверстия под кондукторные втулки (только в пластине, над уступом).
-# в них запрессованы втулки (на сборке поз. 4 и 5), поэтому на фотке они выглядят как "колечки"
+# доп. отверстия в пластине (только в пластине, над уступом)
 X_EXTRA = 6.0             # от левого торца
-D_BUSH_BIG = 7.0          # Ø7, 2 отв. (в рядах ±15) — под втулку Ø7/Ø4
-D_BUSH_SMALL = 5.0        # Ø5, 2 отв. — под втулку Ø5/Ø3
+D_CSK = 4.0               # Ø4 с зенковкой, 2 отв. (в рядах ±15)
+CSK = 1.5                 # зенковка 1,5x45 -> Ø7 сверху
+D_SMALL = 3.0             # Ø3, 2 отв.
 SMALL_Z = 6.5             # ±6,5 (между ними 13)
 
 NAME = "Корпус"
@@ -334,7 +334,11 @@ def build(kompas, c, c3, ax):
         if kind == "d5":
             r = 2.5
             return [(xc, TOP + 1), (xc + r, TOP + 1), (xc + r, y_bot), (xc, y_bot - tip)]
-        r = (D_BUSH_BIG if kind == "big" else D_BUSH_SMALL) / 2
+        if kind == "csk":
+            r = D_CSK / 2
+            return [(xc, TOP + 1), (xc + r + CSK + 1, TOP + 1), (xc + r + CSK, TOP),
+                    (xc + r, TOP - CSK), (xc + r, BODY_H - 1), (xc, BODY_H - 1)]
+        r = D_SMALL / 2
         return [(xc, TOP + 1), (xc + r, TOP + 1), (xc + r, BODY_H - 1), (xc, BODY_H - 1)]
 
     def holes_in_plane(z_abs, items):
@@ -354,7 +358,7 @@ def build(kompas, c, c3, ax):
             sk.EndEdit()
             revolve(part, c3, sketch)
 
-    row = [(X_M6[0], "m6"), (X_D5, "d5"), (X_M6[1], "m6"), (X_EXTRA, "big")]
+    row = [(X_M6[0], "m6"), (X_D5, "d5"), (X_M6[1], "m6"), (X_EXTRA, "csk")]
     for z in (HOLE_ROW_Z, -HOLE_ROW_Z):
         try:
             holes_in_plane(z, row)
@@ -366,7 +370,7 @@ def build(kompas, c, c3, ax):
         try:
             holes_in_plane(z, [(X_EXTRA, "small")])
         except Exception:
-            warn("отверстие Ø5 под втулку z={}".format(z))
+            warn("отверстие Ø3 z={}".format(z))
 
     # ---------- 7. условная резьба M6 (4 шт.) и M8 ----------
     def cosmetic_thread(point, d, p, what):

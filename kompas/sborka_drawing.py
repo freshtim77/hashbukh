@@ -3,16 +3,13 @@
 Кондуктор — сборочный чертёж (А3, М 1:1) в КОМПАС-3D v24.
 
 раскладка как на ручном СБ: слева сверху фронтальный разрез, под ним вид сверху,
-справа вид слева, разрезы А-А и Б-Б. корпус — уже с приваренной пластиной (одна деталь),
-поэтому отдельной плиты и винтов её крепления больше нет.
+справа вид слева. корпус — уже с приваренной пластиной (одна деталь), поэтому отдельной
+плиты, винтов и штифтов её крепления нет; втулки тоже не ставим — отверстия в пластине пустые.
 
 позиции (новая нумерация):
   1 Корпус (с пластиной)        05.054.001
   2 Зажим                       04.054.003
   3 Винт                        04.054.002
-  4 Втулка Ø7/Ø4, 2 шт.         04.054.004
-  5 Втулка Ø5/Ø3, 2 шт.         04.054.005
-  6 Штифт 5x18, 2 шт.
 
 запуск:  python sborka_drawing.py
 нужен рядом korpus_drawings.py (из него берутся общие функции).
@@ -35,21 +32,18 @@ CL_X0 = -6.0          # торец зажима с крюком
 VT_TIP = 50.0         # конец резьбы винта
 AY, HY = K.AY, K.HY
 ROW, X_EX, Z_SMALL, X_D5, X_M6 = K.ROW, K.X_EX, K.Z_SMALL, K.X_D5, K.X_M6
-PIN_BOT = 42.0
 XCONE4 = 37.0 + (10.0 - 4.0) / (6.6 / 9.0)    # где конус корпуса сужается до Ø8 винта (~45,2)
 
 # ---- компоновка на листе А3 (мм листа) ----
-FX, FY = 95.0, 185.0      # фронтальный разрез: x=0, y=0
-TX, TY = 95.0, 95.0       # вид сверху: x=0, ось (z=0)
-LX, LY = 215.0, 185.0     # вид слева: z=0, y=0
-AX, AYS = 290.0, 185.0    # разрез А-А: x=0, y=0
-BX, BYS = 368.0, 185.0    # разрез Б-Б: x=0, y=0
+FX, FY = 120.0, 185.0     # фронтальный разрез: x=0, y=0
+TX, TY = 120.0, 95.0      # вид сверху: x=0, ось (z=0)
+LX, LY = 250.0, 185.0     # вид слева: z=0, y=0
 POS_H = 7.0               # высота номеров позиций
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DRAWING_PATH = os.path.join(HERE, "{} {}.cdw".format(MARKING, NAME))
 
-poly, hatch, wave_v, wave_h, cross, thread_arc = K.poly, K.hatch, K.wave_v, K.wave_h, K.cross, K.thread_arc
+poly, hatch, wave_v, cross, thread_arc = K.poly, K.hatch, K.wave_v, K.cross, K.thread_arc
 warn, problems = K.warn, K.problems
 
 
@@ -189,34 +183,23 @@ def knurl(d2, x1, x2, y1, y2):
         k += 1
 
 
-def section_mark(d2, x1, x2, y, letter, arrow_x, text_dx):
-    d2.ksLineSeg(x1, y, x2, y, 1)                   # штрих линии сечения (утолщённый)
-    d2.ksLineSeg(x1, y + 0.3, x2, y + 0.3, 1)
-    d2.ksLineSeg(arrow_x, y, arrow_x, y + 9, 2)     # стрелка направления взгляда (к виду сверху — вверх)
-    d2.ksLineSeg(arrow_x, y + 9, arrow_x - 1, y + 5.5, 2)
-    d2.ksLineSeg(arrow_x, y + 9, arrow_x + 1, y + 5.5, 2)
-    d2.ksText(arrow_x + text_dx, y + 2, 0, 5, 1, 0, letter)
-
-
 def top_view(d2):
     """вид сверху: x вправо, вверх — назад (vy = -z)."""
     poly(d2, [(0, -37), (50, -37), (50, 33), (0, 33)])         # основание
     poly(d2, [(0, -22), (50, -22), (50, 22), (0, 22)])         # пластина
     for vy in (ROW, -ROW):
-        for x in X_M6:                                            # пустые резьбовые M6
+        for x in X_M6:                                            # резьбовые M6 (пустые)
             d2.ksCircle(x, vy, 2.5, 1)
             thread_arc(d2, x, vy, 3.0)
             cross(d2, x, vy, 3.0)
-        d2.ksCircle(X_D5, vy, 2.5, 1)                           # штифт (поз. 6)
-        d2.ksCircle(X_D5, vy, 2.0, 1)
+        d2.ksCircle(X_D5, vy, 2.5, 1)                           # Ø5 (пустое)
         cross(d2, X_D5, vy, 2.5)
-        d2.ksCircle(X_EX, vy, 3.5, 1)                           # втулка Ø7/Ø4 (поз. 4)
-        d2.ksCircle(X_EX, vy, 2.0, 1)
+        d2.ksCircle(X_EX, vy, 2.0, 1)                           # Ø4 с зенковкой Ø7
+        d2.ksCircle(X_EX, vy, 3.5, 1)
         cross(d2, X_EX, vy, 3.5, over=1.5)
-    for vy in (Z_SMALL, -Z_SMALL):                              # втулка Ø5/Ø3 (поз. 5)
-        d2.ksCircle(X_EX, vy, 2.5, 1)
+    for vy in (Z_SMALL, -Z_SMALL):                              # Ø3
         d2.ksCircle(X_EX, vy, 1.5, 1)
-        cross(d2, X_EX, vy, 2.5, over=1.5)
+        cross(d2, X_EX, vy, 1.5, over=1.5)
     # крюк зажима (виден только левее пластины)
     d2.ksLineSeg(CL_X0, -10, CL_X0, 10, 1)
     d2.ksLineSeg(CL_X0, 10, 0, 10, 1)
@@ -230,98 +213,6 @@ def top_view(d2):
         d2.ksLineSeg(vx(l), -r, vx(l), r, 1)
     knurl(d2, vx(78), vx(68), -12, 12)
     d2.ksLineSeg(vx(80) - 3, 0, 53, 0, 3)
-    # линии сечений
-    section_mark(d2, -46, -38, -ROW, "А", -42, -5)
-    section_mark(d2, 56, 64, -ROW, "А", 60, 2)
-    section_mark(d2, -46, -38, Z_SMALL, "Б", -42, -5)
-    section_mark(d2, 56, 64, Z_SMALL, "Б", 60, 2)
-    return []
-
-
-def m6_hole(d2, x):
-    """пустое резьбовое отверстие M6 в разрезе (снизу сверление с конусом)."""
-    tip = 2.5 / math.tan(math.radians(59))
-    poly(d2, [(x - 4, 60), (x - 2.5, 58.5), (x - 2.5, 40), (x, 40 - tip), (x + 2.5, 40),
-              (x + 2.5, 58.5), (x + 4, 60)], 1, closed=False)
-    d2.ksLineSeg(x - 2.5, 40, x + 2.5, 40, 1)
-    d2.ksLineSeg(x - 3, 42, x - 3, 59, 2)
-    d2.ksLineSeg(x + 3, 42, x + 3, 59, 2)
-    d2.ksLineSeg(x - 3, 42, x + 3, 42, 1)
-    d2.ksLineSeg(x, 36, x, 62, 3)
-
-
-def section_aa(d2):
-    """разрез А-А: плоскость z = +15 (ряд M6, штифт, втулка Ø7), вид спереди."""
-    tip = 2.5 / math.tan(math.radians(59))
-    A = [(0, 6), (50, 6), (50, 38), (10, 38), (10, 35), (5, 35), (5, 10), (0, 10)]
-    B0 = [(0, 50), (2.5, 50), (2.5, 60), (0, 60)]
-    m1, m2 = X_M6
-    B1 = [(10, 38), (m1, 38), (m1, 40 - tip), (m1 - 2.5, 40), (m1 - 2.5, 58.5), (m1 - 4, 60),
-          (9.5, 60), (9.5, 50), (10, 50)]
-    B2 = [(m1, 38), (X_D5, 38), (X_D5, 40 - tip), (X_D5 - 2.5, 40), (X_D5 - 2.5, 60), (m1 + 4, 60),
-          (m1 + 2.5, 58.5), (m1 + 2.5, 40), (m1, 40 - tip)]
-    B3 = [(X_D5, 38), (m2, 38), (m2, 40 - tip), (m2 - 2.5, 40), (m2 - 2.5, 58.5), (m2 - 4, 60),
-          (X_D5 + 2.5, 60), (X_D5 + 2.5, 40), (X_D5, 40 - tip)]
-    B4 = [(m2, 38), (50, 38), (50, 60), (m2 + 4, 60), (m2 + 2.5, 58.5), (m2 + 2.5, 40), (m2, 40 - tip)]
-    regs = [A, B0, B1, B2, B3, B4]
-    hatch(d2, regs, angle=45, step=2.0)
-    # внешний контур корпуса (без внутренних границ между кусками штриховки)
-    poly(d2, [(0, 6), (50, 6), (50, 60), (m2 + 4, 60)], 1, closed=False)
-    d2.ksLineSeg(m1 + 4, 60, X_D5 - 2.5, 60, 1)
-    d2.ksLineSeg(X_D5 + 2.5, 60, m2 - 4, 60, 1)
-    d2.ksLineSeg(9.5, 60, m1 - 4, 60, 1)
-    poly(d2, [(2.5, 60), (0, 60), (0, 50), (2.5, 50)], 1, closed=False)
-    poly(d2, [(9.5, 50), (10, 50), (10, 35), (5, 35), (5, 10), (0, 10), (0, 6)], 1, closed=False)
-    d2.ksLineSeg(0, 0, 50, 0, 1)
-    d2.ksLineSeg(0, 0, 0, 6, 1)
-    d2.ksLineSeg(50, 0, 50, 6, 1)
-    # отверстия M6 (пустые) и под штифт
-    m6_hole(d2, m1)
-    m6_hole(d2, m2)
-    poly(d2, [(X_D5 - 2.5, 60), (X_D5 - 2.5, 40), (X_D5, 40 - tip), (X_D5 + 2.5, 40), (X_D5 + 2.5, 60)],
-         1, closed=False)
-    d2.ksLineSeg(X_D5 - 2.5, 40, X_D5 + 2.5, 40, 1)
-    # втулка Ø7/Ø4 (поз. 4) — рассечена, штриховка в другую сторону
-    w1 = [(2.5, 50), (4, 50), (4, 60), (2.5, 60)]
-    w2 = [(8, 50), (9.5, 50), (9.5, 60), (8, 60)]
-    hatch(d2, [w1, w2], angle=135, step=1.0)
-    poly(d2, w1, 1)
-    poly(d2, w2, 1)
-    d2.ksLineSeg(X_EX, 47, X_EX, 62, 3)
-    # штифт (поз. 6) — не рассекается
-    poly(d2, [(X_D5 - 2.5, PIN_BOT + 0.5), (X_D5 - 2, PIN_BOT), (X_D5 + 2, PIN_BOT),
-              (X_D5 + 2.5, PIN_BOT + 0.5), (X_D5 + 2.5, 59.5), (X_D5 + 2, 60), (X_D5 - 2, 60),
-              (X_D5 - 2.5, 59.5)], 1)
-    d2.ksLineSeg(X_D5 - 2.5, PIN_BOT + 0.5, X_D5 + 2.5, PIN_BOT + 0.5, 1)
-    d2.ksLineSeg(X_D5 - 2.5, 59.5, X_D5 + 2.5, 59.5, 1)
-    d2.ksLineSeg(X_D5, 36, X_D5, 62, 3)
-    # позиции
-    pos(d2, 3.2, 54, -14, 30, 4)
-    pos(d2, X_D5, 50, 36, 72, 6)
-    d2.ksText(18, 70, 0, 5, 1, 0, "А–А")
-    return []
-
-
-def section_bb(d2):
-    """разрез Б-Б: плоскость z = -6,5 через маленькую втулку, местный (с обрывом)."""
-    C0 = [(0, 50), (3.5, 50), (3.5, 60), (0, 60)]
-    wb = wave_h(44, 10, 16, amp=0.5, period=5)
-    wr = wave_v(16, 44, 60, amp=0.5, period=5)
-    C1 = [(8.5, 60), (8.5, 50), (10, 50)] + wb + wr[1:]
-    hatch(d2, [C0, C1], angle=45, step=2.0)
-    poly(d2, [(3.5, 60), (0, 60), (0, 50), (3.5, 50)], 1, closed=False)
-    poly(d2, [(8.5, 50), (10, 50), (10, 44)], 1, closed=False)
-    d2.ksLineSeg(8.5, 60, wr[-1][0], 60, 1)
-    poly(d2, wb, 2, closed=False)
-    poly(d2, wr, 2, closed=False)
-    v1 = [(3.5, 50), (4.5, 50), (4.5, 60), (3.5, 60)]
-    v2 = [(7.5, 50), (8.5, 50), (8.5, 60), (7.5, 60)]
-    hatch(d2, [v1, v2], angle=135, step=0.8)
-    poly(d2, v1, 1)
-    poly(d2, v2, 1)
-    d2.ksLineSeg(X_EX, 47, X_EX, 63, 3)
-    pos(d2, 4, 57, 9, 70, 5)
-    d2.ksText(1, 80, 0, 5, 1, 0, "Б–Б")
     return []
 
 
@@ -366,8 +257,6 @@ def make_drawing(kompas, app, api7, c):
         (FX, FY, "Разрез", front_view),
         (TX, TY, "Вид сверху", top_view),
         (LX, LY, "Вид слева", left_view),
-        (AX, AYS, "А-А", section_aa),
-        (BX, BYS, "Б-Б", section_bb),
     )
     for number, (x, y, name, func) in enumerate(views, start=1):
         try:

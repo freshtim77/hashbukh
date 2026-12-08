@@ -3,12 +3,9 @@
 Кондуктор — 3D-сборка в КОМПАС-3D v24.
 
 что делает:
-  1) строит недостающие мелкие детали (если их ещё нет рядом со скриптом):
-       "<ВТУЛКА_1> Втулка.m3d"  — втулка Ø7/Ø4 x 10   (поз. 4, 2 шт.)
-       "<ВТУЛКА_2> Втулка.m3d"  — втулка Ø5/Ø3 x 10   (поз. 5, 2 шт.)
-       "Штифт 5x18.m3d"         — штифт Ø5 x 18      (поз. 6, 2 шт.)
-  2) собирает "<обозначение> Кондуктор.a3d":
-       корпус (с приваренной пластиной), зажим, винт, 2 втулки Ø7, 2 втулки Ø5, 2 штифта.
+  собирает "<обозначение> Кондуктор.a3d" из трёх деталей:
+       1 корпус (с приваренной пластиной, отверстия сверху пустые), 2 зажим, 3 винт.
+  никаких втулок/штифтов/винтов в пластине нет — она приварена, отверстия остаются пустыми.
 
 перед запуском рядом со скриптом должны лежать модели (их делают прошлые скрипты):
   "05.054.001 Корпус.m3d"  (korpus.py)
@@ -22,8 +19,6 @@
         внутренняя грань крюка прижата к торцу корпуса x = 5;
   винт  головкой влево, конец резьбы на x = 50 (заподлицо с правым торцом),
         буртик упирается в торец зажима;
-  втулки — в отверстиях пластины у левого края (x = 6), заподлицо сверху;
-  штифты — в средних отверстиях Ø5 (x = 30), торец заподлицо с пластиной.
 """
 
 import os
@@ -34,21 +29,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 ASM_NAME = "Кондуктор"
 ASM_MARKING = "04.054.000"        # ПРОВЕРЬ обозначение сборки
-MATERIAL = "Сталь 10 ГОСТ 1050-2013"
-DENSITY = 7.85
 
 KORPUS = os.path.join(HERE, "05.054.001 Корпус.m3d")
 ZAZHIM = os.path.join(HERE, "04.054.003 Зажим.m3d")
 VINT = os.path.join(HERE, "04.054.002 Винт.m3d")
-
-BUSH1 = ("Втулка", "04.054.004", 7.0, 4.0, 10.0)    # имя, обозначение, Dнар, Dвн, длина
-BUSH2 = ("Втулка", "04.054.005", 5.0, 3.0, 10.0)
-PIN = ("Штифт 5x18", "", 5.0, 18.0)
-
-# положение деталей в сборке
-PLATE_BOTTOM, TOP = 50.0, 60.0
-X_EX, ROW, Z_SMALL, X_D5 = 6.0, 15.0, 6.5, 30.0
-PIN_BOTTOM = TOP - PIN[3]          # 42
 
 problems = []
 
@@ -73,81 +57,6 @@ def connect():
             api7.IApplication.CLSID, pythoncom.IID_IDispatch))
     kompas.Visible = True
     return kompas, app, api7, const_3d
-
-
-def poly(d2, pts, style=1):
-    n = len(pts)
-    for i in range(n):
-        x1, y1 = pts[i]
-        x2, y2 = pts[(i + 1) % n]
-        d2.ksLineSeg(x1, y1, x2, y2, style)
-
-
-# ---------------------------------------------------------------------------
-def make_rev_part(kompas, c3, profile, name, marking, path):
-    """деталь-тело вращения вокруг оси Y (профиль в плоскости XOY, x — радиус, y — высота)."""
-    doc = kompas.Document3D()
-    doc.Create(False, True)
-    part = doc.GetPart(c3.pTop_Part)
-    sketch = part.NewEntity(c3.o3d_sketch)
-    sk = sketch.GetDefinition()
-    sk.SetPlane(part.GetDefaultEntity(c3.o3d_planeXOY))
-    sketch.Create()
-    d2 = sk.BeginEdit()
-    ys = [p[1] for p in profile]
-    d2.ksLineSeg(0, min(ys) - 3, 0, max(ys) + 3, 3)
-    poly(d2, profile)
-    sk.EndEdit()
-    rot = part.NewEntity(c3.o3d_bossRotated)
-    rd = rot.GetDefinition()
-    rd.directionType = c3.dtNormal
-    rd.SetSideParam(True, 360)
-    rd.SetSketch(sketch)
-    rot.Create()
-    part.name = name
-    part.marking = marking
-    try:
-        part.SetMaterial(MATERIAL, DENSITY)
-    except Exception:
-        pass
-    part.Update()
-    doc.SaveAs(path)
-    try:
-        doc.close()
-    except Exception:
-        pass
-    print("  сделал деталь:", os.path.basename(path))
-
-
-def bush_path(b):
-    return os.path.join(HERE, "{} {} Ø{:g}x{:g}.m3d".format(b[1], b[0], b[2], b[3]))
-
-
-def pin_path():
-    return os.path.join(HERE, "{}.m3d".format(PIN[0]))
-
-
-def make_small_parts(kompas, c3):
-    for b in (BUSH1, BUSH2):
-        path = bush_path(b)
-        if os.path.exists(path):
-            continue
-        name, marking, dn, dv, h = b
-        rn, rv, ch = dn / 2, dv / 2, 0.3
-        prof = [(rv, 0), (rn - ch, 0), (rn, ch), (rn, h), (rv, h)]
-        try:
-            make_rev_part(kompas, c3, prof, name, marking, path)
-        except Exception:
-            warn("деталь {} — {}".format(os.path.basename(path), traceback.format_exc().splitlines()[-1]))
-    path = pin_path()
-    if not os.path.exists(path):
-        name, marking, d, h = PIN
-        r, ch = d / 2, 0.5
-        prof = [(0, 0), (r - ch, 0), (r, ch), (r, h - ch), (r - ch, h), (0, h)]
-        try:
-            make_rev_part(kompas, c3, prof, name, marking, path)
-        except Exception:
-            warn("деталь {} — {}".format(os.path.basename(path), traceback.format_exc().splitlines()[-1]))
 
 
 # ---------------------------------------------------------------------------
@@ -203,15 +112,6 @@ def build_assembly(kompas, app, api7, c3):
     insert(kompas, app, api7, c3, adoc, ZAZHIM, (-6, 20, 0))
     # 3 винт: его ось X смотрит от конца резьбы к головке -> в сборке влево (-X), конец на x = 50
     insert(kompas, app, api7, c3, adoc, VINT, (50, 20, 0), ax_x=(-1, 0, 0), ax_y=(0, 1, 0))
-    # 4 втулки Ø7/Ø4 — в рядах z = ±15
-    for z in (ROW, -ROW):
-        insert(kompas, app, api7, c3, adoc, bush_path(BUSH1), (X_EX, PLATE_BOTTOM, z))
-    # 5 втулки Ø5/Ø3 — z = ±6,5
-    for z in (Z_SMALL, -Z_SMALL):
-        insert(kompas, app, api7, c3, adoc, bush_path(BUSH2), (X_EX, PLATE_BOTTOM, z))
-    # 6 штифты в средних отверстиях Ø5
-    for z in (ROW, -ROW):
-        insert(kompas, app, api7, c3, adoc, pin_path(), (X_D5, PIN_BOTTOM, z))
 
     try:
         top = adoc.GetPart(c3.pTop_Part)
@@ -240,9 +140,6 @@ def main():
         print("\nне получилось подключиться к КОМПАСу:\n")
         traceback.print_exc()
         return 1
-
-    print("мелкие детали (втулки, штифт)...")
-    make_small_parts(kompas, c3)
 
     print("собираю {} {}...".format(ASM_MARKING, ASM_NAME))
     try:
