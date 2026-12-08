@@ -239,16 +239,32 @@ def dims(api7, c, view, x_bev, x_bore):
     except Exception:
         warn("размер R10")
 
-    # 20°: между вертикалью (левый торец) и скосом, вершина в (0, 15)
+
+def angle_20(kompas, c, d2):
+    """угловой размер 20° через API5: вершина (0, 15), между скосом и вертикалью."""
+    p = kompas.GetParamStruct(c.ko_ADimParam)
+    p.Init()
+    s = p.GetSPar()
+    s.Init()
+    s.xc, s.yc = 0.0, H_BEVEL
+    s.ang1 = 90.0 - BEVEL_ANGLE
+    s.ang2 = 90.0
+    s.rad = 20.0
     try:
-        a = sc.AngleDimensions.Add()
-        a.Xc, a.Yc = 0, H_BEVEL
-        a.Angle1 = 90 - BEVEL_ANGLE
-        a.Angle2 = 90
-        a.Radius = (H_TOP - H_BEVEL) + 8
-        a.Update()
+        s.dir = 1
     except Exception:
-        warn("угловой размер 20°")
+        pass
+    p.GetDPar().Init()
+    tp = p.GetTPar()
+    try:
+        tp.Init(False)
+    except Exception:
+        tp.Init()
+    flag = getattr(c, "_AUTONOMINAL", None)
+    if flag is not None:
+        tp.SetBitFlagValue(flag, True)
+    if not d2.ksAngDimension(p):
+        raise RuntimeError("ksAngDimension вернул 0")
 
 
 # ---------------------------------------------------------------------------
@@ -272,6 +288,12 @@ def make_drawing(kompas, app, api7, c):
         dims(api7, c, view, x_bev, x_bore)
     except Exception:
         warn("размеры (все) — " + traceback.format_exc().splitlines()[-1])
+
+    try:
+        angle_20(kompas, c, d2)
+    except Exception:
+        warn("угловой размер 20° (запусти add_angle_20.py и скинь вывод) — "
+             + traceback.format_exc().splitlines()[-1])
 
     fill_stamp(kompas, doc, c, {
         1: NAME, 2: MARKING, 3: MATERIAL, 6: SCALE_TXT, 110: DEVELOPER, 111: CHECKER,
