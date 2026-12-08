@@ -189,13 +189,17 @@ def knurl(d2, x1, x2, y1, y2):
         k += 1
 
 
-def section_mark(d2, x1, x2, y, letter, arrow_x, text_dx):
-    d2.ksLineSeg(x1, y, x2, y, 1)                   # штрих линии сечения (утолщённый)
-    d2.ksLineSeg(x1, y + 0.3, x2, y + 0.3, 1)
-    d2.ksLineSeg(arrow_x, y, arrow_x, y + 9, 2)     # стрелка направления взгляда (вверх = назад)
-    d2.ksLineSeg(arrow_x, y + 9, arrow_x - 1, y + 5.5, 2)
-    d2.ksLineSeg(arrow_x, y + 9, arrow_x + 1, y + 5.5, 2)
-    d2.ksText(arrow_x + text_dx, y + 2, 0, 5, 1, 0, letter)
+def section_mark(d2, x_in, x_out, y, letter, arrow_len=10.0):
+    """обозначение разреза как в образце: утолщённый штрих, на ВНЕШНЕМ его конце — стрелка
+    перпендикулярно штриху (со стороны наблюдателя, остриём к штриху: смотрим вверх = назад),
+    буква — снаружи у хвоста стрелки."""
+    d2.ksLineSeg(x_in, y, x_out, y, 1)              # штрих (утолщённый — две основные рядом)
+    d2.ksLineSeg(x_in, y + 0.3, x_out, y + 0.3, 1)
+    d2.ksLineSeg(x_out, y - arrow_len, x_out, y, 2)          # стрелка
+    d2.ksLineSeg(x_out, y, x_out - 1.0, y - 3.5, 2)
+    d2.ksLineSeg(x_out, y, x_out + 1.0, y - 3.5, 2)
+    tx = x_out + 1.5 if x_out > x_in else x_out - 5.0        # буква снаружи
+    d2.ksText(tx, y - arrow_len - 2.0, 0, 5, 1, 0, letter)
 
 
 def top_view(d2):
@@ -228,11 +232,12 @@ def top_view(d2):
         d2.ksLineSeg(vx(l), -r, vx(l), r, 1)
     knurl(d2, vx(78), vx(68), -12, 12)
     d2.ksLineSeg(vx(80) - 3, 0, 53, 0, 3)
-    # линии сечений
-    section_mark(d2, -46, -38, -ROW, "А", -42, -5)
-    section_mark(d2, 56, 64, -ROW, "А", 60, 2)
-    section_mark(d2, -46, -38, Z_SMALL, "Б", -42, -5)
-    section_mark(d2, 56, 64, Z_SMALL, "Б", 60, 2)
+    # линии сечений: А-А — по всему ряду (штрихи снаружи детали),
+    # Б-Б — местный: правый штрих внутри пластины, сразу за отверстием Ø3 (как в образце)
+    section_mark(d2, -38, -46, -ROW, "А")
+    section_mark(d2, 56, 64, -ROW, "А")
+    section_mark(d2, -38, -46, Z_SMALL, "Б")
+    section_mark(d2, 12, 20, Z_SMALL, "Б")
     return []
 
 
