@@ -396,7 +396,11 @@ def main():
         traceback.print_exc()
         return 1
 
-    for step in (make_drawing, make_iso):
+    # python zazhim_drawings.py iso   -> только аксонометрия
+    # python zazhim_drawings.py main  -> только основной чертёж
+    arg = sys.argv[1].lower() if len(sys.argv) > 1 else ""
+    steps = {"iso": (make_iso,), "main": (make_drawing,)}.get(arg, (make_drawing, make_iso))
+    for step in steps:
         try:
             step(kompas, app, api7, c)
         except Exception:
