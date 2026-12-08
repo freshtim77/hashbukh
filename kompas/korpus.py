@@ -348,13 +348,15 @@ def build(kompas, c, c3, ax):
             if (z_abs > 0) == (zs > 0):
                 break
         pl = offset_plane(part, c3, xoy, abs(z_abs), forward)
-        sketch, sk = sketch_on(part, c3, pl)
-        d2 = sk.BeginEdit()
+        # ВАЖНО: каждое отверстие — свой эскиз со своей осью. если в одном эскизе несколько осей,
+        # компас крутит все профили вокруг одной из них и получаются кольцевые проточки по всему корпусу
         for xc, kind in items:
+            sketch, sk = sketch_on(part, c3, pl)
+            d2 = sk.BeginEdit()
             d2.ksLineSeg(xc * xs, (y_bot - 5) * ys, xc * xs, (TOP + 5) * ys, 3)
             poly(d2, [(x * xs, y * ys) for x, y in hole_profile(xc, kind)])
-        sk.EndEdit()
-        revolve(part, c3, sketch)
+            sk.EndEdit()
+            revolve(part, c3, sketch)
 
     row = [(X_M6[0], "m6"), (X_D5, "d5"), (X_M6[1], "m6"), (X_EXTRA, "csk")]
     for z in (HOLE_ROW_Z, -HOLE_ROW_Z):
