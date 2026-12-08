@@ -35,7 +35,7 @@ TOOTH_H = 8.0
 # ================= штамп =================
 NAME = "Зажим"
 MARKING = "04.054.003"
-MATERIAL = "Сталь 45 ГОСТ 1050-2013"
+MATERIAL = "Сталь 10 ГОСТ 1050-2013"
 SCALE_TXT = "2:1"
 DEVELOPER = "Овчаренко П.Д."
 CHECKER = "Савченко Н.В."
@@ -45,8 +45,11 @@ VIEW_X, VIEW_Y = 32.0, 165.0  # где на листе лежит начало �
 VIEW_SCALE = 2.0
 CX = 68.0                     # центр вида слева (в мм модели, в той же системе вида)
 
-ISO_X, ISO_Y = 95.0, 170.0    # точка привязки изометрии на листе
+ISO_X, ISO_Y = 105.0, 165.0   # точка привязки изометрии на листе (= начало осей x, y, z)
 ISO_SCALE = 2.0
+AXIS_LEN_Z = 75.0             # длина оси z на листе, мм
+AXIS_LEN_XY = 80.0            # длина осей x и y на листе, мм
+AXIS_TEXT_H = 5.0             # высота подписей осей, мм
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL_PATH = os.path.join(HERE, "{} {}.m3d".format(MARKING, NAME))
@@ -306,6 +309,27 @@ def make_drawing(kompas, app, api7, c):
         warn("сохранение чертежа (сохрани руками)")
 
 
+def iso_axes(d2):
+    """аксонометрические оси по ГОСТ 2.317 (изометрия): z — вверх, x — 210°, y — 330°.
+    рисуются тонкими линиями из точки привязки вида (начало координат модели)
+    на листе, в мм листа, с подписями x, y, z на концах."""
+    d2.ksOpenView(0)  # системный вид = координаты листа
+    ox, oy = ISO_X, ISO_Y
+    axes = [
+        ("z", 90.0, AXIS_LEN_Z),
+        ("x", 210.0, AXIS_LEN_XY),
+        ("y", 330.0, AXIS_LEN_XY),
+    ]
+    for label, ang, length in axes:
+        a = math.radians(ang)
+        ex, ey = ox + length * math.cos(a), oy + length * math.sin(a)
+        d2.ksLineSeg(ox, oy, ex, ey, 2)  # стиль 2 = тонкая
+        # подпись чуть дальше конца оси
+        tx = ox + (length + 4) * math.cos(a) - 1.5
+        ty = oy + (length + 4) * math.sin(a) - 2.5
+        d2.ksText(tx, ty, 0, AXIS_TEXT_H, 1, 0, label)
+
+
 def make_iso(kompas, app, api7, c):
     print("2) аксонометрия...")
     if not os.path.exists(MODEL_PATH):
@@ -346,6 +370,11 @@ def make_iso(kompas, app, api7, c):
             d2.ksCreateSheetArbitraryView(ap, 0)
         except Exception:
             warn("ассоциативный вид изометрии — " + traceback.format_exc().splitlines()[-1])
+
+    try:
+        iso_axes(kompas.ActiveDocument2D())
+    except Exception:
+        warn("оси x, y, z на аксонометрии — " + traceback.format_exc().splitlines()[-1])
 
     fill_stamp(kompas, doc, c, {
         1: NAME, 2: MARKING, 3: MATERIAL, 6: SCALE_TXT, 110: DEVELOPER, 111: CHECKER,
