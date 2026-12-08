@@ -199,6 +199,7 @@ def geometry(d2):
     d2.ksLineSeg(X_C + CH, -R_C, X_C + CH, R_C, 1)     # фаска буртика
     d2.ksLineSeg(X_H + CH, 0, X_H + CH, R_H, 1)        # фаска головки (слева), только в виде
     d2.ksLineSeg(L - CH, 0, L - CH, R_H, 1)            # фаска головки (справа), только в виде
+    d2.ksLineSeg(L, -R_R, L, 0, 1)                     # кромка выточки на торце (видна в разрезе)
 
     # резьба M8: граница — сплошная основная, внутренний диаметр — тонкая
     d2.ksLineSeg(THREAD_L, -R_S, THREAD_L, R_S, 1)
