@@ -8,6 +8,7 @@
 ось X — ось винта (левый торец резьбы x=0, торец головки x=80).
 """
 
+import math
 import os
 import sys
 import traceback
@@ -24,6 +25,13 @@ D_HEAD = 26.0       # головка с рифлением
 RECESS_D = 22.0     # выточка в торце головки (на чертеже не проставлена, взято по пропорциям)
 RECESS_DEPTH = 5.0
 CH = 1.0            # все фаски 1x45°
+
+# рифление косое на головке (настоящая геометрия: винтовые канавки по кругу)
+KNURL = True
+KNURL_N = 40        # число канавок по окружности (вдоль оси между ними ~1,2 — как линии на чертеже)
+KNURL_ANGLE = 60.0  # угол наклона канавок к оси винта, ° (как наклонные линии на чертеже)
+KNURL_DEPTH = 0.6   # глубина канавки
+KNURL_HALF_W = 0.6  # полуширина треугольного профиля канавки (вдоль оси, на r = R+0,6)
 
 NAME = "Винт"
 MARKING = "04.054.002"
@@ -118,6 +126,100 @@ def make_thread(part, c3):
     return False
 
 
+# ---------------------------------------------------------------------------
+# рифление: одна винтовая канавка (профиль-треугольник протягивается по 3D-кривой),
+# потом массив по окружности. траекторию задаём точками сами, чтобы точно знать, где она начинается.
+def _add_vertex(defn, x, y, z):
+    for args in ((x, y, z, 1.0), (x, y, z), (x, y, z, 1.0, 0.0)):
+        try:
+            r = defn.AddVertex(*args)
+            if r is None or r:
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def knurl_path(part, c3, x0, x1, r):
+    """винтовая линия на радиусе r от x0 до x1 (угол KNURL_ANGLE к оси), сплайн или ломаная."""
+    tan_a = math.tan(math.radians(KNURL_ANGLE))
+    pts = []
+    n = int((x1 - x0) / 0.5)
+    for i in range(n + 1):
+        x = x0 + (x1 - x0) * i / n
+        th = -(x - x0) * tan_a / r                 # знак — чтобы на виде спереди (с +Z) линии шли как на чертеже
+        pts.append((x, r * math.cos(th), r * math.sin(th)))
+    errors = []
+    for kind_name in ("o3d_spline", "o3d_polyline"):
+        kind = getattr(c3, kind_name, None)
+        if kind is None:
+            continue
+        try:
+            ent = part.NewEntity(kind)
+            defn = ent.GetDefinition()
+            try:
+                defn.closed = False
+            except Exception:
+                pass
+            if not all(_add_vertex(defn, *p) for p in pts):
+                errors.append(kind_name + ": AddVertex")
+                continue
+            if ent.Create():
+                return ent
+            errors.append(kind_name + ": Create")
+        except Exception as e:
+            errors.append("{}: {}".format(kind_name, e))
+    raise RuntimeError("траектория рифления не построилась ({})".format("; ".join(errors)))
+
+
+def make_knurl(part, c3):
+    r = D_HEAD / 2
+    x0, x1 = X_COLLAR + COLLAR_L - 2.0, L + 2.0      # с запасом за обе стороны головки
+    path = knurl_path(part, c3, x0, x1, r)
+
+    # профиль канавки в плоскости XOY (она проходит через начало траектории (x0, r, 0))
+    sketch = part.NewEntity(c3.o3d_sketch)
+    sk = sketch.GetDefinition()
+    sk.SetPlane(part.GetDefaultEntity(c3.o3d_planeXOY))
+    sketch.Create()
+    d2 = sk.BeginEdit()
+    tri = [(x0 - KNURL_HALF_W, r + 0.6), (x0 + KNURL_HALF_W, r + 0.6), (x0, r - KNURL_DEPTH)]
+    for i in range(3):
+        a, b = tri[i], tri[(i + 1) % 3]
+        d2.ksLineSeg(a[0], a[1], b[0], b[1], 1)
+    sk.EndEdit()
+
+    cut = part.NewEntity(c3.o3d_cutEvolution)
+    cd = cut.GetDefinition()
+    try:
+        cd.cut = True
+    except Exception:
+        pass
+    cd.SetSketch(sketch)
+    arr = cd.PathPartArray()
+    arr.Add(path)
+    if not cut.Create():
+        raise RuntimeError("кинематический вырез канавки не создался")
+
+    # массив по окружности вокруг оси винта (ось X)
+    cc = part.NewEntity(c3.o3d_circularCopy)
+    ccd = cc.GetDefinition()
+    ccd.SetAxis(part.GetDefaultEntity(c3.o3d_axisOX))
+    step = 360.0 / KNURL_N
+    try:
+        ccd.SetCopyParamAlongDir(KNURL_N, step, False, False)
+    except Exception:
+        ccd.count2, ccd.step2, ccd.factor2 = KNURL_N, step, False
+    try:
+        ops = ccd.GetOperationArray()
+    except Exception:
+        ops = ccd.OperationArray()
+    ops.Add(cut)
+    if not cc.Create():
+        raise RuntimeError("массив канавок по окружности не создался (одна канавка есть)")
+    print("рифление: {} канавок под {:g}°".format(KNURL_N, KNURL_ANGLE))
+
+
 def build(kompas, c, c3):
     doc = kompas.Document3D()
     doc.Create(False, True)
@@ -149,6 +251,14 @@ def build(kompas, c, c3):
         print("! резьба не наложилась автоматически — поставь руками:")
         print("  Элементы оформления → Условное изображение резьбы →")
         print("  кликни ЛЕВУЮ кромку стержня (у фаски), длина 44, M8x1,25")
+
+    # ---------- рифление косое на головке ----------
+    if KNURL:
+        try:
+            make_knurl(part, c3)
+        except Exception as e:
+            print("! рифление не получилось:", e)
+            print("  (скинь этот текст в чат; винт без рифления всё равно сохранится)")
 
     # ---------- свойства ----------
     part.name = NAME

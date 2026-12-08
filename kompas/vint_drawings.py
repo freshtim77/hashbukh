@@ -222,13 +222,14 @@ def geometry(d2):
     except Exception:
         warn("штриховка разреза")
 
-    # рифление косое: тонкие наклонные линии на участке головки (верхняя половина)
+    # рифление косое: тонкие наклонные линии на головке (верхняя половина, нижняя — в разрезе)
     try:
-        xmin, xmax, ymin, ymax = X_H + 2, L - 2, 6.0, R_H
+        # на всю видимую (верхнюю) половину головки между кромками фасок
+        xmin, xmax, ymin, ymax = X_H + CH, L - CH, 0.0, R_H
         dx, dy = math.cos(math.radians(60)), math.sin(math.radians(60))
         step = 1.2
-        k = -30
-        while k <= 30:
+        k = -40
+        while k <= 40:
             seg = clip_segment(xmin + k * step, ymin, dx, dy, xmin, xmax, ymin, ymax)
             if seg:
                 d2.ksLineSeg(seg[0], seg[1], seg[2], seg[3], 2)

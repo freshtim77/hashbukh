@@ -113,14 +113,17 @@ def front_view(d2):
     d2.ksLineSeg(vx(0), AY + 3.4, vx(44), AY + 3.4, 2)
     d2.ksLineSeg(vx(0), AY - 3.4, vx(44), AY - 3.4, 2)
     d2.ksLineSeg(vx(44), AY - 4, vx(44), AY + 4, 1)
-    # местный разрез головки: видна выточка Ø22 x 5
+    # головка: верхняя половина — вид с косым рифлением, нижняя — местный разрез (видна выточка Ø22 x 5)
+    d2.ksLineSeg(vx(80), AY, vx(80), AY + 11, 1)    # торец головки (в виде выточка не видна)
+    d2.ksLineSeg(vx(79), AY, vx(79), AY + 13, 1)    # кромка фаски
+    knurl(d2, vx(79), vx(67), AY, AY + 13)
     xw = vx(68)
-    wave = wave_v(xw, AY + 13, AY - 13, amp=0.5, period=5)
+    wave = wave_v(xw, AY, AY - 13, amp=0.5, period=5)
     head = wave + [(vx(79), AY - 13), (vx(80), AY - 12), (vx(80), AY - 11), (vx(75), AY - 11),
-                   (vx(75), AY + 11), (vx(80), AY + 11), (vx(80), AY + 12), (vx(79), AY + 13)]
-    hatch(d2, [head], angle=45, step=3.0)
+                   (vx(75), AY)]
+    hatch(d2, [head], angle=45, step=2.0)
     poly(d2, wave, 2, closed=False)
-    poly(d2, [(vx(80), AY - 11), (vx(75), AY - 11), (vx(75), AY + 11), (vx(80), AY + 11)], 1, closed=False)
+    poly(d2, [(vx(80), AY - 11), (vx(75), AY - 11), (vx(75), AY)], 1, closed=False)
 
     # осевые
     d2.ksLineSeg(vx(80) - 3, AY, 53, AY, 3)
