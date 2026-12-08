@@ -1,0 +1,367 @@
+# -*- coding: utf-8 -*-
+"""
+Зажим 04.054.003 — чертежи в КОМПАС-3D v24.
+
+создаёт два файла рядом со скриптом:
+  1) "04.054.003 Зажим.cdw"               — чертёж А4, М 2:1: главный вид (фронтальный разрез) + вид слева, размеры, штамп
+  2) "04.054.003 Зажим - аксонометрия.cdw" — лист А4 с изометрией (ассоциативный вид из модели)
+
+для изометрии нужна модель "04.054.003 Зажим.m3d" рядом со скриптом
+(её создаёт zazhim.py).
+
+запуск:  python zazhim_drawings.py
+"""
+
+import math
+import os
+import sys
+import traceback
+
+# ================= размеры детали (как в zazhim.py) =================
+L = 43.0
+R = 10.0
+CH = 1.0
+R_HOLE = 4.0
+R_BORE = 7.0
+BORE_DEPTH = 15.0
+CONE_ANGLE = 120.0
+H_TOP = 26.0
+H_BEVEL = 15.0
+BEVEL_ANGLE = 20.0
+X_INNER = L - 32.0
+TOOTH_W = 3.0
+TOOTH_H = 8.0
+
+# ================= штамп =================
+NAME = "Зажим"
+MARKING = "04.054.003"
+MATERIAL = "Сталь 45 ГОСТ 1050-2013"
+SCALE_TXT = "2:1"
+DEVELOPER = "Овчаренко П.Д."
+CHECKER = "Савченко Н.В."
+
+# ================= компоновка листа =================
+VIEW_X, VIEW_Y = 32.0, 165.0  # где на листе лежит начало координат главного вида (мм листа)
+VIEW_SCALE = 2.0
+CX = 68.0                     # центр вида слева (в мм модели, в той же системе вида)
+
+ISO_X, ISO_Y = 95.0, 170.0    # точка привязки изометрии на листе
+ISO_SCALE = 2.0
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MODEL_PATH = os.path.join(HERE, "{} {}.m3d".format(MARKING, NAME))
+DRAWING_PATH = os.path.join(HERE, "{} {}.cdw".format(MARKING, NAME))
+ISO_PATH = os.path.join(HERE, "{} {} - аксонометрия.cdw".format(MARKING, NAME))
+
+problems = []  # что не получилось сделать автоматически
+
+
+def warn(what):
+    problems.append(what)
+    print("  ! не получилось:", what)
+
+
+# ---------------------------------------------------------------------------
+def connect():
+    import pythoncom
+    from win32com.client import Dispatch, gencache
+
+    c = gencache.EnsureModule("{75C9F5D0-B5B8-4526-8681-9903C567D2ED}", 0, 1, 0).constants
+    c3 = gencache.EnsureModule("{2CAF168C-7961-4B90-9DA2-701419BEEFE3}", 0, 1, 0).constants
+    api5 = gencache.EnsureModule("{0422828C-F174-495E-AC5D-D31014DBBE87}", 0, 1, 0)
+    api7 = gencache.EnsureModule("{69AC2981-37C0-4379-84FD-5DD2F3C0A520}", 0, 1, 0)
+
+    kompas = api5.KompasObject(
+        Dispatch("Kompas.Application.5")._oleobj_.QueryInterface(
+            api5.KompasObject.CLSID, pythoncom.IID_IDispatch))
+    app = api7.IApplication(
+        Dispatch("Kompas.Application.7")._oleobj_.QueryInterface(
+            api7.IApplication.CLSID, pythoncom.IID_IDispatch))
+    kompas.Visible = True
+    return kompas, app, api7, c, c3
+
+
+def const(c, names, default=None):
+    for n in names:
+        if hasattr(c, n):
+            return getattr(c, n)
+    return default
+
+
+def new_drawing(app, api7, c):
+    doc = app.Documents.AddWithDefaultSettings(const(c, ["ksDocumentDrawing"], 1), True)
+    doc2d7 = api7.IKompasDocument2D(doc)
+    # лист А4 вертикально
+    try:
+        sheet = doc.LayoutSheets.Item(0)
+        sheet.Format.Format = const(c, ["ksFormatA4"], 4)
+        sheet.Format.FormatMultiplicity = 1
+        sheet.Format.VerticalOrientation = True
+        sheet.Update()
+    except Exception:
+        warn("формат листа А4 (проверь, что лист А4 вертикальный)")
+    return doc, doc2d7
+
+
+def fill_stamp(kompas, doc, c, columns):
+    """columns: {номер графы: текст}"""
+    # способ 1: API7
+    try:
+        stamp = doc.LayoutSheets.Item(0).Stamp
+        for col, txt in columns.items():
+            stamp.Text(col).Str = txt
+        stamp.Update()
+        return
+    except Exception:
+        pass
+    # способ 2: API5
+    try:
+        d2 = kompas.ActiveDocument2D()
+        st = d2.GetStamp()
+        st.ksOpenStamp()
+        for col, txt in columns.items():
+            st.ksColumnNumber(col)
+            itp = kompas.GetParamStruct(c.ko_TextItemParam)
+            itp.Init()
+            itp.s = txt
+            st.ksTextLine(itp)
+        st.ksCloseStamp()
+    except Exception:
+        warn("штамп (заполни графы руками)")
+
+
+# ---------------------------------------------------------------------------
+def poly(d2, pts, style=1, closed=True):
+    n = len(pts)
+    rng = range(n) if closed else range(n - 1)
+    for i in rng:
+        x1, y1 = pts[i]
+        x2, y2 = pts[(i + 1) % n]
+        d2.ksLineSeg(x1, y1, x2, y2, style)
+
+
+def hatch(d2, pts):
+    # штриховка «металл», 45°, шаг 1.5 мм (в масштабе вида)
+    d2.ksHatch(0, 45, 1.5, 0, 0, 0)
+    poly(d2, pts, 1)
+    d2.ksEndObj()
+
+
+def geometry_main_and_left(d2):
+    x_bev = (H_TOP - H_BEVEL) * math.tan(math.radians(BEVEL_ANGLE))
+    x_bore = L - BORE_DEPTH
+    x_cone = x_bore - (R_BORE - R_HOLE) / math.tan(math.radians(CONE_ANGLE / 2))
+
+    # ---- главный вид: фронтальный разрез по плоскости симметрии ----
+    upper = [
+        (0, R_HOLE + CH), (0, H_BEVEL), (x_bev, H_TOP),
+        (X_INNER + TOOTH_W, H_TOP), (X_INNER + TOOTH_W, H_TOP - TOOTH_H),
+        (X_INNER, H_TOP - TOOTH_H), (X_INNER, R),
+        (L - CH, R), (L, R - CH), (L, R_BORE),
+        (x_bore, R_BORE), (x_cone, R_HOLE), (CH, R_HOLE),
+    ]
+    lower = [
+        (0, -(R_HOLE + CH)), (0, -R), (L - CH, -R), (L, -(R - CH)), (L, -R_BORE),
+        (x_bore, -R_BORE), (x_cone, -R_HOLE), (CH, -R_HOLE),
+    ]
+    for reg in (upper, lower):
+        try:
+            hatch(d2, reg)
+        except Exception:
+            warn("штриховка разреза")
+            break
+    poly(d2, upper, 1)
+    poly(d2, lower, 1)
+
+    # видимые кромки за секущей плоскостью
+    d2.ksLineSeg(0, -(R_HOLE + CH), 0, R_HOLE + CH, 1)      # кромка фаски на торце
+    d2.ksLineSeg(CH, -R_HOLE, CH, R_HOLE, 1)                # конец фаски
+    d2.ksLineSeg(x_cone, -R_HOLE, x_cone, R_HOLE, 1)        # начало конуса
+    d2.ksLineSeg(x_bore, -R_BORE, x_bore, R_BORE, 1)        # начало расточки
+    d2.ksLineSeg(L, -R_BORE, L, R_BORE, 1)                  # кромка расточки на торце
+
+    d2.ksLineSeg(-3, 0, L + 3, 0, 3)                        # осевая
+
+    # ---- вид слева ----
+    d2.ksLineSeg(CX - R, 0, CX - R, H_TOP, 1)
+    d2.ksLineSeg(CX - R, H_TOP, CX + R, H_TOP, 1)
+    d2.ksLineSeg(CX + R, H_TOP, CX + R, 0, 1)
+    d2.ksArcBy3Points(CX - R, 0, CX, -R, CX + R, 0, 1)     # R10
+    d2.ksLineSeg(CX - R, H_BEVEL, CX + R, H_BEVEL, 1)       # кромка скоса
+    d2.ksCircle(CX, 0, R_HOLE, 1)                           # Ø8
+    d2.ksCircle(CX, 0, R_HOLE + CH, 1)                      # фаска
+    d2.ksLineSeg(CX - R - 3, 0, CX + R + 3, 0, 3)           # осевые
+    d2.ksLineSeg(CX, -R - 3, CX, H_TOP + 3, 3)
+
+    return x_bev, x_bore
+
+
+# ---------------------------------------------------------------------------
+def dims(api7, c, view, x_bev, x_bore):
+    sc = api7.ISymbols2DContainer(view)
+    H = const(c, ["ksLinDHorizontal"], 0)
+    V = const(c, ["ksLinDVertical"], 1)
+    DIAM = const(c, ["ksDimSDiameter", "ksDimSDiametr", "ksDimDiameter"], 1)
+
+    def lin(name, x1, y1, x2, y2, x3, y3, orient, diam=False, suffix=None):
+        try:
+            d = sc.LineDimensions.Add()
+            d.X1, d.Y1, d.X2, d.Y2, d.X3, d.Y3 = x1, y1, x2, y2, x3, y3
+            d.Orientation = orient
+            if diam or suffix:
+                t = api7.IDimensionText(d)
+                if diam:
+                    t.Sign = DIAM
+                if suffix:
+                    t.Suffix.Str = suffix
+            d.Update()
+        except Exception:
+            warn("размер " + name)
+
+    lin("43", 0, -R, L, -(R - CH), L / 2, -22, H)
+    lin("1x45 (отверстие)", 0, -(R_HOLE + CH), CH, -R_HOLE, -4, -15, H, suffix="×45°")
+    lin("1x45 (наружная)", L - CH, -R, L, -(R - CH), L + 4, -15, H, suffix="×45°")
+    lin("32", X_INNER, H_TOP - TOOTH_H, L, R - CH, (X_INNER + L) / 2, 32, H)
+    lin("15 (расточка)", x_bore, R_BORE, L, R_BORE, (x_bore + L) / 2, 14, H)
+    lin("3", X_INNER, H_TOP - TOOTH_H, X_INNER + TOOTH_W, H_TOP - TOOTH_H, X_INNER + 1.5, 13, H)
+    lin("Ø20", L - CH, R, L - CH, -R, 48, 0, V, diam=True)
+    lin("Ø14", 39, R_BORE, 39, -R_BORE, 39, 0, V, diam=True)
+    lin("Ø8", 15, R_HOLE, 15, -R_HOLE, 15, 0, V, diam=True)
+    lin("26", CX - R, H_TOP, CX - R, 0, CX - R - 5, H_TOP / 2, V)
+    lin("15 (вид слева)", CX + R, H_BEVEL, CX + R, 0, CX + R + 6, H_BEVEL / 2, V)
+
+    # R10
+    try:
+        r = sc.RadialDimensions.Add()
+        r.Xc, r.Yc, r.Radius = CX, 0, R
+        r.Angle = -60
+        r.Update()
+    except Exception:
+        warn("размер R10")
+
+    # 20°: между вертикалью (левый торец) и скосом, вершина в (0, 15)
+    try:
+        a = sc.AngleDimensions.Add()
+        a.Xc, a.Yc = 0, H_BEVEL
+        a.Angle1 = 90 - BEVEL_ANGLE
+        a.Angle2 = 90
+        a.Radius = (H_TOP - H_BEVEL) + 8
+        a.Update()
+    except Exception:
+        warn("угловой размер 20°")
+
+
+# ---------------------------------------------------------------------------
+def make_drawing(kompas, app, api7, c):
+    print("1) чертёж...")
+    doc, doc2d7 = new_drawing(app, api7, c)
+    d2 = kompas.ActiveDocument2D()
+
+    vp = kompas.GetParamStruct(c.ko_ViewParam)
+    vp.Init()
+    vp.x, vp.y = VIEW_X, VIEW_Y
+    vp.scale_ = VIEW_SCALE
+    vp.angle = 0
+    vp.name = "Вид 1"
+    d2.ksCreateSheetView(vp, 1)
+
+    x_bev, x_bore = geometry_main_and_left(d2)
+
+    try:
+        view = doc2d7.ViewsAndLayersManager.Views.ActiveView
+        dims(api7, c, view, x_bev, x_bore)
+    except Exception:
+        warn("размеры (все) — " + traceback.format_exc().splitlines()[-1])
+
+    fill_stamp(kompas, doc, c, {
+        1: NAME, 2: MARKING, 3: MATERIAL, 6: SCALE_TXT, 110: DEVELOPER, 111: CHECKER,
+    })
+
+    try:
+        doc.SaveAs(DRAWING_PATH)
+        print("  сохранено:", DRAWING_PATH)
+    except Exception:
+        warn("сохранение чертежа (сохрани руками)")
+
+
+def make_iso(kompas, app, api7, c):
+    print("2) аксонометрия...")
+    if not os.path.exists(MODEL_PATH):
+        warn("нет модели {} — сначала запусти zazhim.py".format(MODEL_PATH))
+        return
+    doc, doc2d7 = new_drawing(app, api7, c)
+
+    try:
+        views = doc2d7.ViewsAndLayersManager.Views
+        v = views.Add(const(c, ["vt_Arbitrary"]))
+        av = api7.IAssociationView(v)
+        av.SourceFileName = MODEL_PATH
+        av.ProjectionName = "#Изометрия XYZ"
+        try:
+            av.HiddenLinesVisible = False
+            av.TangentEdgesVisible = True
+        except Exception:
+            pass
+        v.X, v.Y = ISO_X, ISO_Y
+        v.Scale = ISO_SCALE
+        v.Name = "Изометрия"
+        v.Update()
+    except Exception:
+        # запасной путь через API5
+        try:
+            d2 = kompas.ActiveDocument2D()
+            ap = kompas.GetParamStruct(c.ko_AssociationViewParam)
+            ap.Init()
+            ap.fileName = MODEL_PATH
+            ap.projectionName = "#Изометрия XYZ"
+            ap.hiddenLinesShow = False
+            ap.tangentEdgesShow = True
+            vp = ap.GetViewParam()
+            vp.Init()
+            vp.x, vp.y = ISO_X, ISO_Y
+            vp.scale_ = ISO_SCALE
+            vp.name = "Изометрия"
+            d2.ksCreateSheetArbitraryView(ap, 0)
+        except Exception:
+            warn("ассоциативный вид изометрии — " + traceback.format_exc().splitlines()[-1])
+
+    fill_stamp(kompas, doc, c, {
+        1: NAME, 2: MARKING, 3: MATERIAL, 6: SCALE_TXT, 110: DEVELOPER, 111: CHECKER,
+    })
+
+    try:
+        doc.SaveAs(ISO_PATH)
+        print("  сохранено:", ISO_PATH)
+    except Exception:
+        warn("сохранение аксонометрии (сохрани руками)")
+
+
+def main():
+    print("подключаюсь к КОМПАСу...")
+    try:
+        kompas, app, api7, c, c3 = connect()
+    except Exception:
+        print("\nне получилось подключиться к КОМПАСу:\n")
+        traceback.print_exc()
+        return 1
+
+    for step in (make_drawing, make_iso):
+        try:
+            step(kompas, app, api7, c)
+        except Exception:
+            print("\nошибка (скинь этот текст в чат):\n")
+            traceback.print_exc()
+
+    if problems:
+        print("\nготово, но вот что надо доделать руками / скинуть мне:")
+        for p in problems:
+            print("  -", p)
+    else:
+        print("\nготово, всё построилось!")
+    return 0
+
+
+if __name__ == "__main__":
+    code = main()
+    input("\nнажми Enter, чтобы закрыть окно...")
+    sys.exit(code)
