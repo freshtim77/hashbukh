@@ -13,6 +13,7 @@
   },
   "license": "ISC",
   "dependencies": {
-    "grammy": "^1.48.0"
+    "grammy": "^1.48.0",
+    "undici": "^7.30.5"
   }
 }

@@ -9,6 +9,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { Agent, fetch as undiciFetch } from 'undici';
 
 const md5 = (s) => crypto.createHash('md5').update(s, 'utf8').digest('hex');
 const sha1 = (s) => crypto.createHash('sha1').update(s, 'utf8').digest('hex');
@@ -65,11 +66,12 @@ export class StarlineClient {
     storePath,
     idUrl = 'https://id.starline.ru',
     apiUrl = 'https://developer.starline.ru',
-    fetchImpl = globalThis.fetch,
+    fetchImpl = undiciFetch,
     logger = console,
-    retries = 2,
-    retryDelayMs = 1500,
-    timeoutMs = 25000,
+    retries = 3,
+    retryDelayMs = 700,
+    timeoutMs = 15000, // весь запрос целиком
+    connectTimeoutMs = 5000, // подключение + TLS: если VPN подвис — быстро обрываем и пробуем снова
   }) {
     if (!appId || !appSecret || !login || !password) {
       throw new Error('нужны STARLINE_APP_ID, STARLINE_APP_SECRET, STARLINE_LOGIN, STARLINE_PASSWORD');
@@ -86,6 +88,8 @@ export class StarlineClient {
     this.retries = retries;
     this.retryDelayMs = retryDelayMs;
     this.timeoutMs = timeoutMs;
+    // своё подключение с коротким таймаутом на соединение
+    this.dispatcher = new Agent({ connect: { timeout: connectTimeoutMs }, keepAliveTimeout: 10_000 });
 
     this.session = null; // { userToken, slnet, slnetExpires, userId }
     this.pending = null; // { appToken } пока ждём смс/капчу
@@ -118,7 +122,7 @@ export class StarlineClient {
     const method = opts.method || 'GET';
     for (let attempt = 1; ; attempt++) {
       try {
-        return await this.fetch(url, { ...opts, signal: AbortSignal.timeout(this.timeoutMs) });
+        return await this.fetch(url, { ...opts, dispatcher: this.dispatcher, signal: AbortSignal.timeout(this.timeoutMs) });
       } catch (e) {
         const canRetry = method === 'GET' || CONNECT_CODES.has(errCode(e));
         if (!canRetry || attempt >= this.retries + 1) throw new NetworkError(e);
