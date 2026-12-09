@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NeedSmsError, StarlineClient } from '../src/starline.js';
+import { NeedSmsError, NetworkError, StarlineClient } from '../src/starline.js';
 import { formatStatus, getPosition } from '../src/format.js';
 import { diffEvents } from '../src/watcher.js';
 import { makeFakeStarline } from './mock.js';
@@ -79,4 +79,37 @@ test('уведомления: тревога, охрана, двигатель',
   assert.match(ev.join('\n'), /открыли: двери \(машина на охране!\)/);
   assert.match(ev.join('\n'), /АКБ просел/);
   assert.deepEqual(diffEvents(null, cur, {}), []);
+});
+
+test('сетевой сбой: повторяет и дотягивает, а если сеть лежит — понятная ошибка', async () => {
+  const fake = makeFakeStarline();
+  let failNext = 2;
+  const flaky = async (url, opts) => {
+    if (failNext > 0) {
+      failNext--;
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } });
+    }
+    return fake.fetchImpl(url, opts);
+  };
+  const sl = client({ fetchImpl: flaky }, { retryDelayMs: 1 });
+  assert.equal((await sl.getDevice()).alias, 'Ласточка'); // 2 сбоя подряд пережил
+
+  const dead = client({ fetchImpl: async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); } }, { retryDelayMs: 1 });
+  await assert.rejects(dead.getDevice(), (e) => e instanceof NetworkError && /не отвечает/.test(e.message));
+});
+
+test('POST команду не повторяет, если запрос мог дойти до машины', async () => {
+  const fake = makeFakeStarline();
+  let posts = 0;
+  const f = async (url, opts) => {
+    if (opts?.method === 'POST' && url.includes('set_param')) {
+      posts++;
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
+    }
+    return fake.fetchImpl(url, opts);
+  };
+  const sl = client({ fetchImpl: f }, { retryDelayMs: 1 });
+  const dev = await sl.getDevice();
+  await assert.rejects(sl.setParam(dev.device_id, 'ign', 1), NetworkError);
+  assert.equal(posts, 1);
 });

@@ -1,7 +1,7 @@
 // телеграм-бот: кнопки, команды, доступ только для своих
 
 import { Bot, GrammyError, InlineKeyboard, InputFile } from 'grammy';
-import { NeedCaptchaError, NeedSmsError } from './starline.js';
+import { NeedCaptchaError, NeedSmsError, NetworkError } from './starline.js';
 import { formatStatus, getPosition, isArmed } from './format.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -125,6 +125,10 @@ export function createBot({
           .catch(() => ctx.reply(`${text}\nкартинка: ${e.captchaImg}`, { parse_mode: 'HTML' }));
       }
       return ctx.reply(`${text}\n(если картинки нет — сделай /relogin)`, { parse_mode: 'HTML' });
+    }
+    if (e instanceof NetworkError) {
+      logger.warn?.(`сеть: ${e.cause?.cause?.code || e.cause?.message || e.message}`);
+      return ctx.reply(`📡 ${e.message}`);
     }
     logger.error?.(e);
     return ctx.reply(`❌ ошибка: ${e.message}`); // без parse_mode, экранировать не надо

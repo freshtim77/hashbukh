@@ -33,6 +33,18 @@ export class NeedCaptchaError extends StarlineError {
 
 class AuthExpiredError extends StarlineError {}
 
+// StarLine не ответил по сети (VPN, интернет, сервер лежит)
+export class NetworkError extends StarlineError {
+  constructor(cause) {
+    super('StarLine не отвечает (проблемы с интернетом или VPN), попробуй ещё раз через минуту');
+    this.cause = cause;
+  }
+}
+
+// ошибки, при которых запрос точно не дошёл до сервера — его можно безопасно повторить
+const CONNECT_CODES = new Set(['UND_ERR_CONNECT_TIMEOUT', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH']);
+const errCode = (e) => e?.cause?.code || e?.code;
+
 // команды, которые понимает /json/v1/device/{id}/set_param
 export const COMMANDS = {
   arm: 'arm', // 1 - поставить на охрану, 0 - снять (двери откроются)
@@ -55,6 +67,9 @@ export class StarlineClient {
     apiUrl = 'https://developer.starline.ru',
     fetchImpl = globalThis.fetch,
     logger = console,
+    retries = 2,
+    retryDelayMs = 1500,
+    timeoutMs = 25000,
   }) {
     if (!appId || !appSecret || !login || !password) {
       throw new Error('нужны STARLINE_APP_ID, STARLINE_APP_SECRET, STARLINE_LOGIN, STARLINE_PASSWORD');
@@ -68,6 +83,9 @@ export class StarlineClient {
     this.apiUrl = apiUrl.replace(/\/$/, '');
     this.fetch = fetchImpl;
     this.log = logger;
+    this.retries = retries;
+    this.retryDelayMs = retryDelayMs;
+    this.timeoutMs = timeoutMs;
 
     this.session = null; // { userToken, slnet, slnetExpires, userId }
     this.pending = null; // { appToken } пока ждём смс/капчу
@@ -93,6 +111,23 @@ export class StarlineClient {
 
   // ---------- низкоуровневые запросы ----------
 
+  // fetch с таймаутом и повторами при сетевых сбоях.
+  // GET повторяем при любой сетевой ошибке, POST — только если не смогли даже подключиться
+  // (чтобы случайно не отправить команду машине дважды)
+  async #fetch(url, opts = {}) {
+    const method = opts.method || 'GET';
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.fetch(url, { ...opts, signal: AbortSignal.timeout(this.timeoutMs) });
+      } catch (e) {
+        const canRetry = method === 'GET' || CONNECT_CODES.has(errCode(e));
+        if (!canRetry || attempt >= this.retries + 1) throw new NetworkError(e);
+        this.log.warn?.(`StarLine: сетевой сбой (${errCode(e) || e.name}), повтор ${attempt}/${this.retries}`);
+        await new Promise((r) => setTimeout(r, this.retryDelayMs * attempt));
+      }
+    }
+  }
+
   async #json(res, what) {
     const text = await res.text();
     try {
@@ -104,7 +139,7 @@ export class StarlineClient {
 
   async #idGet(pathname, params) {
     const url = `${this.idUrl}${pathname}?${new URLSearchParams(params)}`;
-    const res = await this.fetch(url);
+    const res = await this.#fetch(url);
     return this.#json(res, pathname);
   }
 
@@ -136,7 +171,7 @@ export class StarlineClient {
       form.set('captchaSid', captchaSid);
       form.set('captchaCode', captchaCode);
     }
-    const res = await this.fetch(`${this.idUrl}/apiV3/user/login/?${new URLSearchParams({ token: appToken })}`, {
+    const res = await this.#fetch(`${this.idUrl}/apiV3/user/login/?${new URLSearchParams({ token: appToken })}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: form,
@@ -160,7 +195,7 @@ export class StarlineClient {
   }
 
   async #slidToSlnet(userToken) {
-    const res = await this.fetch(`${this.apiUrl}/json/v2/auth.slid`, {
+    const res = await this.#fetch(`${this.apiUrl}/json/v2/auth.slid`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ slid_token: userToken }),
@@ -257,7 +292,7 @@ export class StarlineClient {
 
   async #api(method, pathname, body, retried = false) {
     const { slnet } = await this.ensureAuth();
-    const res = await this.fetch(`${this.apiUrl}${pathname}`, {
+    const res = await this.#fetch(`${this.apiUrl}${pathname}`, {
       method,
       headers: {
         Cookie: `slnet=${slnet}`,
