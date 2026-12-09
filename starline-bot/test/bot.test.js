@@ -141,3 +141,49 @@ test('привязка хозяина по коду', async () => {
   assert.match(sent[3], /Ласточка/);
   assert.equal(sent.at(-1), '⛔ нет доступа');
 });
+
+test('статус с картинкой: открыта / закрыта и смена на лету', async () => {
+  const fake = makeFakeStarline();
+  const starline = new StarlineClient({
+    appId: '1', appSecret: 's3cret', login: 'me', password: 'pw',
+    idUrl: 'http://id.test', apiUrl: 'http://api.test', fetchImpl: fake.fetchImpl, logger: quiet,
+  });
+  const { bot } = createBot({
+    token: '1:fake', starline, allowedIds: [String(OWNER)], refreshDelayMs: 0, logger: quiet,
+    images: { open: '/x/open.jpg', closed: '/x/closed.jpg' },
+    botConfig: { botInfo: { id: 1, is_bot: true, first_name: 'bot', username: 'bot' } },
+  });
+  const sent = [];
+  let n = 0;
+  bot.api.config.use(async (_p, method, payload) => {
+    sent.push({ method, payload });
+    const media = payload.photo || payload.media?.media;
+    const fileId = typeof media === 'string' ? media : `id-${media?.fileData ?? ''}`;
+    return { ok: true, result: { message_id: ++n, date: 0, chat: { id: OWNER, type: 'private' }, photo: [{ file_id: fileId, file_unique_id: 'u', width: 1, height: 1 }] } };
+  });
+  const from = { id: OWNER, is_bot: false, first_name: 'x' };
+  const chat = { id: OWNER, type: 'private', first_name: 'x' };
+  let uid = 0;
+  const photoMsg = { message_id: 5, date: 0, chat, from: { id: 1, is_bot: true, first_name: 'b' }, photo: [{ file_id: 'p', file_unique_id: 'u', width: 1, height: 1 }], caption: 'old' };
+  const press = (data) => bot.handleUpdate({ update_id: ++uid, callback_query: { id: String(uid), chat_instance: '1', from, data, message: photoMsg } });
+
+  // на охране -> closed
+  await bot.handleUpdate({ update_id: ++uid, message: { message_id: 1, date: 0, chat, from, text: '/status', entities: [{ type: 'bot_command', offset: 0, length: 7 }] } });
+  const first = sent.find((s) => s.method === 'sendPhoto');
+  assert.equal(first.payload.photo.fileData, '/x/closed.jpg');
+  assert.match(first.payload.caption, /на охране/);
+
+  // сняли с охраны -> картинка в том же сообщении меняется на open
+  await press('a:unlock');
+  assert.equal(sent.at(-1).method, 'editMessageCaption');
+  assert.match(sent.at(-1).payload.caption, /точно\?/);
+  await press('y:unlock');
+  const edit = sent.filter((s) => s.method === 'editMessageMedia').at(-1);
+  assert.equal(edit.payload.media.media.fileData, '/x/open.jpg');
+  assert.match(edit.payload.media.caption, /снята с охраны/);
+
+  // поставили обратно -> closed, уже по кэшу file_id (без повторной заливки)
+  await press('a:lock');
+  const edit2 = sent.filter((s) => s.method === 'editMessageMedia').at(-1);
+  assert.equal(edit2.payload.media.media, 'id-/x/closed.jpg');
+});

@@ -1,6 +1,7 @@
 // точка входа: читаем настройки из окружения и запускаем бота
 
 import crypto from 'node:crypto';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -86,6 +87,13 @@ if (!allowedIds.length) {
   };
 }
 
+// картинки для статуса: assets/open.jpg (снята с охраны) и assets/closed.jpg (на охране)
+function statusImages() {
+  if (env.STATUS_IMAGES === 'false') return null;
+  const imgs = { open: path.join(root, 'assets', 'open.jpg'), closed: path.join(root, 'assets', 'closed.jpg') };
+  return existsSync(imgs.open) && existsSync(imgs.closed) ? imgs : null;
+}
+
 const starline = new StarlineClient({
   appId: need('STARLINE_APP_ID'),
   appSecret: need('STARLINE_APP_SECRET'),
@@ -104,6 +112,7 @@ const { bot, state, notifyAll } = createBot({
   confirmDangerous: env.CONFIRM_DANGEROUS !== 'false',
   refreshDelayMs: Number(env.REFRESH_DELAY_SEC || 7) * 1000,
   initialDeviceId: env.STARLINE_DEVICE_ID || null,
+  images: statusImages(),
 });
 
 const stopWatcher = startWatcher({

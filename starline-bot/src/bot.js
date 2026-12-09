@@ -1,8 +1,8 @@
 // телеграм-бот: кнопки, команды, доступ только для своих
 
-import { Bot, GrammyError, InlineKeyboard } from 'grammy';
+import { Bot, GrammyError, InlineKeyboard, InputFile } from 'grammy';
 import { NeedCaptchaError, NeedSmsError } from './starline.js';
-import { formatStatus, getPosition } from './format.js';
+import { formatStatus, getPosition, isArmed } from './format.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -63,11 +63,21 @@ export function createBot({
   logger = console,
   botConfig,
   pairing = null, // { code, onPaired(from) } — привязка хозяина по коду из консоли
+  images = null, // { open: путь, closed: путь } — картинки машины для статуса
 }) {
   const bot = new Bot(token, botConfig);
   const allowed = new Set(allowedIds.map(String));
   const state = { deviceId: initialDeviceId };
   const kb = () => mainKeyboard({ webasto });
+
+  // картинка в статусе: снята с охраны — open, на охране — closed
+  const photoIds = {}; // кэш file_id, чтобы не заливать картинку каждый раз
+  const imageFor = (dev) => (images ? (isArmed(dev) ? 'closed' : 'open') : null);
+  const photo = (name) => photoIds[name] || new InputFile(images[name]);
+  const remember = (name, msg) => {
+    if (msg?.photo?.length) photoIds[name] = msg.photo.at(-1).file_id;
+  };
+  const notModified = (e) => e instanceof GrammyError && /not modified/.test(e.description);
 
   // /id отвечает всем — чтобы можно было узнать свой ID и вписать в ALLOWED_USER_IDS
   bot.command('id', (ctx) => ctx.reply(`твой Telegram ID: <code>${ctx.from.id}</code>`, { parse_mode: 'HTML' }));
@@ -120,22 +130,57 @@ export function createBot({
     return ctx.reply(`❌ ошибка: ${e.message}`); // без parse_mode, экранировать не надо
   }
 
+  // новое сообщение со статусом (с картинкой, если есть)
+  async function replyStatus(ctx, dev) {
+    const img = imageFor(dev);
+    if (!img) return ctx.reply(formatStatus(dev), { parse_mode: 'HTML', reply_markup: kb() });
+    const msg = await ctx.replyWithPhoto(photo(img), { caption: formatStatus(dev), parse_mode: 'HTML', reply_markup: kb() });
+    remember(img, msg);
+  }
+
+  // обновить статус в том же сообщении, где нажали кнопку (картинка меняется на лету)
+  async function showStatus(ctx, dev) {
+    const msg = ctx.callbackQuery?.message;
+    const img = imageFor(dev);
+    if (msg?.photo && img) {
+      try {
+        const res = await ctx.editMessageMedia(
+          { type: 'photo', media: photo(img), caption: formatStatus(dev), parse_mode: 'HTML' },
+          { reply_markup: kb() },
+        );
+        remember(img, res);
+        return;
+      } catch (e) {
+        if (notModified(e)) return;
+        logger.warn?.(`не смог обновить картинку: ${e.message}`);
+      }
+    } else if (msg && !msg.photo && !img) {
+      return editOrReply(ctx, formatStatus(dev), { parse_mode: 'HTML', reply_markup: kb() });
+    } else if (msg && !msg.photo) {
+      // старое текстовое сообщение — заменяем на новое с картинкой
+      await ctx.deleteMessage().catch(() => {});
+    }
+    return replyStatus(ctx, dev);
+  }
+
   async function sendStatus(ctx) {
     try {
-      const dev = await starline.getDevice(state.deviceId);
-      await ctx.reply(formatStatus(dev), { parse_mode: 'HTML', reply_markup: kb() });
+      await replyStatus(ctx, await starline.getDevice(state.deviceId));
     } catch (e) {
       await explainError(ctx, e);
     }
   }
 
+  // промежуточный текст: у фото меняем подпись, у текста — сам текст
   async function editOrReply(ctx, text, extra) {
-    if (ctx.callbackQuery?.message) {
+    const msg = ctx.callbackQuery?.message;
+    if (msg) {
       try {
+        if (msg.photo) return await ctx.editMessageCaption({ caption: text, ...extra });
         return await ctx.editMessageText(text, extra);
       } catch (e) {
         // "message is not modified" — не страшно
-        if (e instanceof GrammyError && /not modified/.test(e.description)) return;
+        if (notModified(e)) return;
       }
     }
     return ctx.reply(text, extra);
@@ -149,8 +194,7 @@ export function createBot({
       await starline.setParam(dev.device_id, type, value);
       await editOrReply(ctx, `${label}… ✅ команда принята, жду ответ от машины`);
       await sleep(refreshDelayMs);
-      const fresh = await starline.getDevice(dev.device_id);
-      await editOrReply(ctx, formatStatus(fresh), { parse_mode: 'HTML', reply_markup: kb() });
+      await showStatus(ctx, await starline.getDevice(dev.device_id));
     } catch (e) {
       await explainError(ctx, e);
     }
@@ -258,8 +302,7 @@ export function createBot({
   bot.callbackQuery('cancel', async (ctx) => {
     await ctx.answerCallbackQuery({ text: 'отменил' });
     try {
-      const dev = await starline.getDevice(state.deviceId);
-      await editOrReply(ctx, formatStatus(dev), { parse_mode: 'HTML', reply_markup: kb() });
+      await showStatus(ctx, await starline.getDevice(state.deviceId));
     } catch (e) {
       await explainError(ctx, e);
     }
@@ -268,8 +311,7 @@ export function createBot({
   bot.callbackQuery('status', async (ctx) => {
     await ctx.answerCallbackQuery({ text: 'обновляю…' });
     try {
-      const dev = await starline.getDevice(state.deviceId);
-      await editOrReply(ctx, formatStatus(dev), { parse_mode: 'HTML', reply_markup: kb() });
+      await showStatus(ctx, await starline.getDevice(state.deviceId));
     } catch (e) {
       await explainError(ctx, e);
     }
