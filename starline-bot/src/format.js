@@ -88,9 +88,29 @@ export function formatStatus(d) {
   return lines.join('\n');
 }
 
-// координаты: в StarLine x - долгота, y - широта
+// координаты: в ответе user_info (API v2) x — широта, y — долгота
+// (проверено на живой сигналке: в API v3 наоборот, но мы ходим в v2)
 export function getPosition(d) {
   const p = d.position;
   if (!p || p.x == null || p.y == null) return null;
-  return { latitude: Number(p.y), longitude: Number(p.x), ts: p.ts, speed: p.s };
+  return { latitude: Number(p.x), longitude: Number(p.y), ts: p.ts, speed: p.s, sats: p.sat_qty };
+}
+
+// насколько свежие координаты: текст для пользователя
+export function describePosition(pos) {
+  const parts = [];
+  if (pos.ts) {
+    const when = new Date(pos.ts * 1000).toLocaleString('ru-RU');
+    parts.push(`координаты от ${when} (${ago(pos.ts)})`);
+  } else {
+    parts.push('время координат неизвестно');
+  }
+  if (pos.speed) parts.push(`скорость ${pos.speed} км/ч`);
+  if (pos.sats != null) parts.push(`спутников: ${pos.sats}`);
+  let text = parts.join(', ');
+  const ageMin = pos.ts ? (Date.now() / 1000 - pos.ts) / 60 : Infinity;
+  if (ageMin > 15 || (pos.sats != null && pos.sats < 4)) {
+    text += '\nℹ️ сигналка обновляет координаты сама: когда машина стоит или плохо ловит GPS (гараж, двор, крыша) — редко. на ходу обновляются часто';
+  }
+  return text;
 }

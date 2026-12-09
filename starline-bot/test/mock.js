@@ -16,7 +16,7 @@ export function makeFakeStarline({ appId = '1', secret = 's3cret', login = 'me',
     gsm_lvl: 25,
     car_state: { arm: true, ign: false, run: false, door: false, hood: false, trunk: false },
     car_alr_state: {},
-    position: { x: 37.6173, y: 55.7558, ts: Math.floor(Date.now() / 1000) - 60 },
+    position: { x: 55.7558, y: 37.6173, sat_qty: 9, ts: Math.floor(Date.now() / 1000) - 60 },
     balance: { active: { value: 150, currency: 'RUB' } },
   };
   let slnetValid = 'slnet-1';

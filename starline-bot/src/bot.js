@@ -2,7 +2,7 @@
 
 import { Bot, GrammyError, InlineKeyboard, InputFile } from 'grammy';
 import { NeedCaptchaError, NeedSmsError, NetworkError } from './starline.js';
-import { formatStatus, getPosition, isArmed } from './format.js';
+import { describePosition, formatStatus, getPosition, isArmed } from './format.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -219,9 +219,7 @@ export function createBot({
       const pos = getPosition(dev);
       if (!pos) return ctx.reply('🤷 сигналка не отдаёт координаты (нет GPS/ГЛОНАСС модуля или нет данных)');
       await ctx.replyWithLocation(pos.latitude, pos.longitude);
-      const when = pos.ts ? new Date(pos.ts * 1000).toLocaleString('ru-RU') : 'неизвестно когда';
-      const speed = pos.speed ? `, скорость ${pos.speed} км/ч` : '';
-      await ctx.reply(`📍 ${dev.alias || 'машина'} — данные от ${when}${speed}`);
+      await ctx.reply(`📍 ${dev.alias || 'машина'}: ${describePosition(pos)}`);
     } catch (e) {
       await explainError(ctx, e);
     }
