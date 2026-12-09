@@ -1,0 +1,18 @@
+{
+  "name": "starline-telegram-bot",
+  "version": "1.0.0",
+  "description": "управление сигналкой StarLine через Telegram-бота",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.9"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "grammy": "^1.48.0"
+  }
+}
