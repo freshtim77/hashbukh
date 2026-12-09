@@ -62,6 +62,7 @@ export function createBot({
   initialDeviceId = null,
   logger = console,
   botConfig,
+  pairing = null, // { code, onPaired(from) } — привязка хозяина по коду из консоли
 }) {
   const bot = new Bot(token, botConfig);
   const allowed = new Set(allowedIds.map(String));
@@ -70,6 +71,28 @@ export function createBot({
 
   // /id отвечает всем — чтобы можно было узнать свой ID и вписать в ALLOWED_USER_IDS
   bot.command('id', (ctx) => ctx.reply(`твой Telegram ID: <code>${ctx.from.id}</code>`, { parse_mode: 'HTML' }));
+
+  // привязка: «/start 123456» или «/pair 123456» с кодом, который бот показал в консоли
+  let wrongTries = 0;
+  bot.use(async (ctx, next) => {
+    const text = ctx.message?.text?.trim();
+    const m = text && /^\/(?:start|pair)(?:@\w+)?\s+(\d{6})$/.exec(text);
+    if (!m || !pairing?.code) return next();
+    if (m[1] === pairing.code) {
+      allowed.add(String(ctx.from.id));
+      pairing.code = null;
+      logger.info?.(`✅ привязан хозяин: ${ctx.from.id} @${ctx.from.username || '-'}`);
+      await pairing.onPaired?.(ctx.from);
+      await ctx.reply('✅ готово, теперь бот слушается только тебя. жми /status');
+      return;
+    }
+    // защита от перебора: после 5 неверных кодов привязка выключается до перезапуска
+    if (++wrongTries >= 5) {
+      pairing.code = null;
+      logger.warn?.('слишком много неверных кодов привязки — привязка выключена, перезапусти бота');
+    }
+    await ctx.reply('⛔ неверный код');
+  });
 
   // всё остальное — только для своих
   bot.use(async (ctx, next) => {

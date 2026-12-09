@@ -105,3 +105,39 @@ test('смс-код через бота', async () => {
   assert.ok(t.texts().some((x) => /залогинился/.test(x)));
   assert.match(t.texts().at(-1), /Ласточка/);
 });
+
+test('привязка хозяина по коду', async () => {
+  const fake = makeFakeStarline();
+  const starline = new StarlineClient({
+    appId: '1', appSecret: 's3cret', login: 'me', password: 'pw',
+    idUrl: 'http://id.test', apiUrl: 'http://api.test', fetchImpl: fake.fetchImpl, logger: quiet,
+  });
+  const paired = [];
+  const { bot } = createBot({
+    token: '1:fake', starline, allowedIds: [], refreshDelayMs: 0, logger: quiet,
+    pairing: { code: '123456', onPaired: (f) => paired.push(f.id) },
+    botConfig: { botInfo: { id: 1, is_bot: true, first_name: 'bot', username: 'bot' } },
+  });
+  const sent = [];
+  bot.api.config.use(async (_p, method, payload) => {
+    sent.push(payload.text);
+    return { ok: true, result: { message_id: 1, date: 0, chat: { id: 1, type: 'private' }, text: payload.text } };
+  });
+  let n = 0;
+  const say = (text, id) => bot.handleUpdate({
+    update_id: ++n,
+    message: { message_id: n, date: 0, chat: { id, type: 'private' }, from: { id, is_bot: false, first_name: 'x' }, text,
+      entities: [{ type: 'bot_command', offset: 0, length: text.split(' ')[0].length }] },
+  });
+  await say('/status', 555);
+  await say('/start 000000', 555);
+  await say('/start 123456', 555);
+  await say('/status', 555);
+  await say('/start 123456', 666); // второй раз код уже не работает
+  assert.deepEqual(paired, [555]);
+  assert.equal(sent[0], '⛔ нет доступа');
+  assert.equal(sent[1], '⛔ неверный код');
+  assert.match(sent[2], /готово/);
+  assert.match(sent[3], /Ласточка/);
+  assert.equal(sent.at(-1), '⛔ нет доступа');
+});
