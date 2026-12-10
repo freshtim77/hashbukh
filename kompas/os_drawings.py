@@ -35,7 +35,8 @@ MARKING = "АБВ.15"
 MATERIAL = "13Х3НВМ2Ф"     # см. os_model.py: в копии ВТ20, но это сталь (масса, цементация, магн. контроль)
 MASS = "0,13"
 SCALE_TXT = "1:1"
-DEVELOPER, CHECKER, GROUP = K.DEVELOPER, K.CHECKER, K.GROUP
+DEVELOPER, GROUP = K.DEVELOPER, K.GROUP
+CHECKER = "Фирсин А.О."   # преподаватель по дисциплине
 
 # компоновка листа А3 (мм листа) — как на оригинале
 MX, MY = 100.0, 222.0      # разрез: левый торец фланца на оси

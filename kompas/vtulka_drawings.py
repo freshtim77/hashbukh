@@ -5,10 +5,13 @@
 создаёт рядом со скриптом:
   1) "АБВ.27 Втулка подшипника.cdw"               — А3, М 1:1: главный вид + разрез, все размеры,
                                                      допуски, шероховатость, базы, тех. требования, штамп
+     допуски формы/расположения, базы, шероховатость, неуказанная шероховатость и ТТ ставятся
+     инструментами КОМПАСа (oform7.py), а не линиями; если какой-то не встал — в консоли будет
+     предупреждение, и он нарисован по-старому (его тогда лучше заменить руками)
   2) "АБВ.27 Втулка подшипника - аксонометрия.cdw" — изометрия из модели с осями x, y, z
      (нужна модель от vtulka.py)
 
-нужны рядом: vtulka_geom.py и korpus_drawings.py (общие функции подключения/штампа).
+нужны рядом: vtulka_geom.py, oform7.py и korpus_drawings.py (общие функции подключения/штампа).
 
 запуск:
   python vtulka_drawings.py        — оба файла
@@ -27,6 +30,7 @@ import sys
 import traceback
 
 import korpus_drawings as K
+import oform7 as O
 import vtulka_geom as G
 
 NAME = "Втулка подшипника"
@@ -35,12 +39,12 @@ MATERIAL = "13Х3НВМ2Ф"
 MASS = "0,155"
 SCALE_TXT = "1:1"
 DEVELOPER = K.DEVELOPER
-CHECKER = K.CHECKER
+CHECKER = "Фирсин А.О."   # преподаватель по дисциплине (не Савченко)
 GROUP = K.GROUP
 
 # компоновка листа А3 (мм листа)
-MX, MY = 140.0, 190.0      # центр главного вида
-SX, SY = 300.0, 190.0      # разрез: s = 0 (торец с донышком), r = 0 (ось)
+MX, MY = 135.0, 190.0      # центр главного вида
+SX, SY = 310.0, 205.0      # разрез: s = 0 (торец с донышком), r = 0 (ось); выше — под ним место для ТТ
 H_TXT = 3.5                # текст размеров/выносок
 H_NOTE = 5.0               # тех. требования
 H_RGH = 2.5                # текст у знаков шероховатости
@@ -55,21 +59,19 @@ AXIS_Z, AXIS_X, AXIS_Y = 95.0, 85.0, 85.0
 poly, warn, problems = K.poly, K.warn, K.problems
 H, V = K.H, K.V
 
-NOTES_RIGHT = [
-    "1. Штамповка III группы по ТУ01.1048. КИМ не менее 0,4.",
-    "2. HRCэ 36,5...44,5, кроме мест, указанных особо.",
-    "    Группа контроля 3-2Ц.",
-    "3. Отклонение размеров необрабатываемых поверхностей",
-    "    по ОСТ1.41187-78 кл.5.",
+# технические требования: номера пунктов КОМПАС ставит сам (Оформление → Технические требования)
+TT = [
+    "Штамповка III группы по ТУ01.1048. КИМ не менее 0,4.",
+    "HRCэ 36,5...44,5, кроме мест, указанных особо. Группа контроля 3-2Ц.",
+    "Отклонение размеров необрабатываемых поверхностей по ОСТ1.41187-78 кл.5.",
+    "Покрытие Хим. Фос. унив. гфж.",
+    "Контроль магнитопорошковый.",
+    "Допускается цементация поверхностей А и В.",
+    "Остальные ТТ по 156.180.000 ТУ.",
+    "Паспорт.",
+    "*Проверить обработкой.",
 ]
-NOTES_LEFT = [
-    "4. Покрытие Хим. Фос. унив. гфж.",
-    "5. Контроль магнитопорошковый.",
-    "6. Допускается цементация поверхностей А и В.",
-    "7. Остальные ТТ по 156.180.000 ТУ.",
-    "8. Паспорт.",
-    "9. *Проверить обработкой.",
-]
+SPEC_ROUGH = "Rz 20"       # неуказанная шероховатость (▽5 оригинала) + (√)
 
 
 # ---------------------------------------------------------------------------
@@ -201,13 +203,13 @@ def datum(d2, x, y, letter, stem=7.0, h=H_TXT):
     text(d2, x - 1.3, y + stem + 1.2, letter, h)
 
 
-def diam_line(d2, r, ang_deg, label, text_r0, boxed=False, outside=False):
+def diam_line(d2, r, ang_deg, label, text_r0, boxed=False, outside=False, extra=0.0):
     """размер диаметра по оси: линия через центр, стрелки на окружности, текст вдоль линии
     (если линия смотрит влево — текст переворачиваем, чтобы читался слева направо)."""
     a = math.radians(ang_deg)
     ux, uy = math.cos(a), math.sin(a)
     ln = tlen(label)
-    far = text_r0 + ln + 2 if outside else r
+    far = text_r0 + ln + 2 + extra if outside else r
     d2.ksLineSeg(-r * ux, -r * uy, far * ux, far * uy, 2)
     arrow(d2, r * ux, r * uy, ang_deg)
     arrow(d2, -r * ux, -r * uy, ang_deg + 180)
@@ -233,6 +235,52 @@ def arc_pts(cx, cy, r, a1, a2, n=6):
 
 
 # ---------------------------------------------------------------------------
+# обозначения: инструментом КОМПАСа (T — oform7.Tools текущего вида), запасной вариант — линиями
+def tol_width(cells, hgt=6.0):
+    return hgt + sum(tlen(s) + 2.5 for s in cells)
+
+
+def put_rough(T, d2, x, y, value, ang=0.0):
+    """value пишем как в КОМПАСе: «Ra 1,25» (в ручном варианте пробел убираем)."""
+    def manual():
+        rough(d2, x, y, value.replace(" ", ""), ang)
+    if T is None:
+        manual()
+    else:
+        T.rough(x, y, value, ang, manual_args=manual)
+
+
+def put_tol(T, d2, sign, cells, x, y, target=None, branch_from=O.TP_BOTTOM_CENTER):
+    """рамка допуска, левый нижний угол (x, y); target — куда стрелка (None — рамка без ответвления,
+    например под полкой выноски). возвращает ширину рамки (примерно, для соседнего текста)."""
+    w = tol_width(cells)
+
+    def manual():
+        sym = {O.SIGN_RUNOUT: runout_sym, O.SIGN_POSITION: position_sym}[sign]
+        ww = tol_frame(d2, x, y, sym, cells)
+        if target is not None:
+            bx, by = {O.TP_BOTTOM_CENTER: (x + ww / 2, y), O.TP_LEFT_CENTER: (x, y + 3.0),
+                      O.TP_UP_CENTER: (x + ww / 2, y + 6.0)}[branch_from]
+            d2.ksLineSeg(bx, by, target[0], target[1], 2)
+            arrow(d2, target[0], target[1], math.degrees(math.atan2(target[1] - by, target[0] - bx)))
+    if T is None:
+        manual()
+    else:
+        T.tolerance(sign, cells, x, y, target, branch_from, manual_args=manual)
+    return w
+
+
+def put_base(T, d2, letter, x0, y0, bx, by):
+    """база: треугольник на линии в (x0, y0), рамка с буквой в (bx, by) (над треугольником)."""
+    def manual():
+        datum(d2, x0, y0, letter, stem=by - y0 - 3.0)
+    if T is None:
+        manual()
+    else:
+        T.base(letter, x0, y0, bx, by, manual_args=manual)
+
+
+# ---------------------------------------------------------------------------
 def element_mid(e):
     if e[0] == "line":
         return ((e[1][0] + e[2][0]) / 2, (e[1][1] + e[2][1]) / 2)
@@ -240,7 +288,7 @@ def element_mid(e):
     return G.arc_mid(c, r, p1, p2, ccw)
 
 
-def main_view(d2):
+def main_view(d2, T=None):
     """главный вид — со стороны открытого торца (центр вида = ось втулки)."""
     el = G.check()
     for e in el:
@@ -259,7 +307,7 @@ def main_view(d2):
         K.thread_arc(d2, mc[0], mc[1], G.D_M6 / 2)
         K.cross(d2, mc[0], mc[1], G.D_M6 / 2, over=2.0, style=3)
     d2.ksCircle(0, 0, G.R_HOLES, 3)            # Ø96 — окружность центров
-    d2.ksCircle(0, 0, G.R_TURN, 2)             # Ø111 — проточка (тонкой, как на оригинале)
+    d2.ksCircle(0, 0, G.R_TURN, 2)             # Ø112 — габарит концов ушков (тонкой, как на оригинале)
     d2.ksLineSeg(-95, 0, 62, 0, 3)
     d2.ksLineSeg(0, -62, 0, 62, 3)
 
@@ -294,8 +342,8 @@ def main_view(d2):
     arrow(d2, p[0], p[1], math.degrees(math.atan2(p[1] - 70.0, p[0] + 22.0)))
     d2.ksLineSeg(-22.0, 70.0, -66.0, 70.0, 2)
     text(d2, -64.0, 70.8, "Ø9")
-    rough(d2, -52.0, 70.0, "Rz40")
-    w = tol_frame(d2, -66.0, 63.0, position_sym, ["0,2"])
+    put_rough(T, d2, -52.0, 70.0, "Rz 40")
+    w = put_tol(T, d2, O.SIGN_POSITION, ["0,2"], -66.0, 63.0)     # рамка под полкой, без стрелки
     text(d2, -66.0 + w + 2.0, 64.2, "3 отв.")
     # R15 4 места — правый переход верхнего ушка
     leader(d2, *element_mid(el[1]), 40.0, 76.0, ["R15", "4 места"])
@@ -308,11 +356,14 @@ def main_view(d2):
     a = math.radians(150)
     leader(d2, m1[0] + 3.0 * math.cos(a), m1[1] + 3.0 * math.sin(a), -66.0, -40.0,
            ["M6-5H6H", "3 отв."], right=False)
-    # R38±5 (левый — от центра на 11 выше оси, правый)
+    # R38±5 (левый — центр на 11 выше оси, правый — на оси; оба касаются Ø90)
     cl, cr = G.notch_centers()
     for c, txt_left in ((cl, True), (cr, False)):
-        ln = G.norm(c)
-        pt = (c[0] * (1 - G.NOTCH_R / ln), c[1] * (1 - G.NOTCH_R / ln))
+        if txt_left:
+            pt = G.notch_touch(c)                       # левый — в точку касания с Ø90
+        else:
+            pt = (c[0] + G.NOTCH_R * math.cos(math.radians(200.0)),   # правый — не по оси симметрии,
+                  c[1] + G.NOTCH_R * math.sin(math.radians(200.0)))   # чтобы не лечь на осевую
         d2.ksLineSeg(c[0], c[1], pt[0], pt[1], 2)
         arrow(d2, pt[0], pt[1], math.degrees(math.atan2(pt[1] - c[1], pt[0] - c[0])))
         d2.ksLineSeg(c[0] - 1.5, c[1], c[0] + 1.5, c[1], 2)
@@ -327,11 +378,12 @@ def main_view(d2):
         text(d2, tx, ty, "R38±5", H_TXT, ang)
         rx = tx + (tlen("R38±5") + 2.0) * u[0] - 0.9 * u[1]
         ry = ty + (tlen("R38±5") + 2.0) * u[1] + 0.9 * u[0]
-        rough(d2, rx, ry, "Rz40", ang)
-    # диаметры: Ø111-0,5* (Rz40*), Ø96 и Ø90 в рамке
-    diam_line(d2, G.R_TURN, 38.0, "Ø111-0,5*", G.R_TURN + 2.0, outside=True)
-    pr = G.pol(G.R_TURN, 60.0)
-    rough(d2, pr[0], pr[1], "Rz40*")
+        put_rough(T, d2, rx, ry, "Rz 40", ang)
+    # диаметры: Ø112-0,5* (Rz40* — знак на продолжении размерной линии), Ø96 и Ø90 в рамке
+    lab = "Ø112-0,5*"
+    diam_line(d2, G.R_TURN, 38.0, lab, G.R_TURN + 2.0, outside=True, extra=tlen("Rz40*", H_RGH) + 6.0)
+    pr = G.pol(G.R_TURN + 2.0 + tlen(lab) + 1.5, 38.0)
+    put_rough(T, d2, pr[0], pr[1], "Rz 40*", 38.0)
     diam_line(d2, G.R_HOLES, 66.0, "Ø96", 15.0, boxed=True)
     diam_line(d2, G.R_BODY, 50.0, "Ø90", 15.0, boxed=True)
 
@@ -345,12 +397,12 @@ def main_view(d2):
 
 
 # ---------------------------------------------------------------------------
-def section_view(d2):
+def section_view(d2, T=None):
     """разрез по оси (вертикальная плоскость через центр): вверху — через ушко с Ø9, внизу — между ушками.
     координаты вида: s — вдоль оси (0 — торец с донышком), r — радиус (вверх)."""
     L, R0, RB, RL, BT = G.L, G.R_OUT, G.R_BORE, G.R_LIP, G.BOTTOM
     s0, s1 = G.FL_S0, G.FL_S1
-    R_EAR, HOLE_LO, HOLE_HI = 54.0, G.R_HOLES - G.D_HOLE / 2, G.R_HOLES + G.D_HOLE / 2
+    R_EAR, HOLE_LO, HOLE_HI = G.R_TURN, G.R_HOLES - G.D_HOLE / 2, G.R_HOLES + G.D_HOLE / 2   # ушко до Ø112
 
     def half(sg, top):
         """контур половины (sg = +1 верх, -1 низ)."""
@@ -361,12 +413,12 @@ def section_view(d2):
         top_r = HOLE_LO if top else G.R_BODY
         pts += [(s1, sg * top_r), (s0, sg * top_r), (s0, sg * (R0 + 1))]
         pts += [(x, sg * y) for x, y in arc_pts(s0 - 1, R0 + 1, 1, 0, -90, 4)[1:]]
-        pts += [(0, sg * R0)]
+        pts += [(G.CH, sg * R0), (0, sg * (R0 - G.CH))]          # фаска 1x45 на Ø78 у торца с донышком
         return pts
 
     up = half(1, True)
     lo = half(-1, False)
-    lug = [(s0, HOLE_HI), (s1, HOLE_HI), (s1, R_EAR), (s0 + G.CH, R_EAR), (s0, R_EAR - G.CH)]
+    lug = [(s0, HOLE_HI), (s1, HOLE_HI), (s1, R_EAR), (s0, R_EAR)]
     K.hatch(d2, [up, lo, lug], angle=45, step=1.5)
     for pts in (up, lo, lug):
         poly(d2, pts, 1)
@@ -387,46 +439,34 @@ def section_view(d2):
     d2.ksLineSeg(BT + cz, -(RB - cz), 17.0, -(RB - cz), 3)
     d2.ksLineSeg(17.0, -(RB - cz), 17.0, RB - cz, 3)
 
-    # ---- Ø108-1 (половинный размер: одна стрелка) ----
-    d2.ksLineSeg(s0, R_EAR, -24.0, R_EAR, 2)
-    d2.ksLineSeg(-22.0, R_EAR, -22.0, -6.0, 2)
-    arrow(d2, -22.0, R_EAR, 90)
-    text(d2, -23.0, 8.0, "Ø108-1", H_TXT, 90)
-
-    # ---- база Б, биения, шероховатость ----
-    datum(d2, -15.0, R0, "Б")
-    w = tol_frame(d2, -44.0, 55.0, runout_sym, ["0,02"])
-    d2.ksLineSeg(-44.0 + w, 58.0, -10.0, 58.0, 2)
-    d2.ksLineSeg(-10.0, 58.0, -10.0, R0, 2)
-    arrow(d2, -10.0, R0, -90)
-    rough(d2, -4.0, R0, "Ra1,25")                       # Ø78
-    w = tol_frame(d2, 30.0, 24.0, runout_sym, ["0,03", "Б"])
-    d2.ksLineSeg(32.0, 30.0, 32.0, RB, 2)
-    arrow(d2, 32.0, RB, 90)
-    rough(d2, 44.0, RB, "Ra1,25")                       # Ø72
-    w = tol_frame(d2, 30.0, -12.0, runout_sym, ["0,02"])
-    d2.ksLineSeg(30.0, -9.0, BT, -9.0, 2)
-    arrow(d2, BT, -9.0, 180)
-    rough(d2, s0, 56.0, "Ra2,5", 90)                    # торец фланца
-    rough(d2, BT, -22.0, "Ra2,5", -90)                  # дно (внутренний торец)
+    # ---- база Б (ось Ø78: знак на размерной линии Ø78), биения, шероховатость ----
+    put_base(T, d2, "Б", -28.0, R0, -28.0, R0 + 10.0)
+    w = tol_width(["0,02"])
+    put_tol(T, d2, O.SIGN_RUNOUT, ["0,02"], -23.0 - w / 2, 55.0, (-23.0, R0), O.TP_BOTTOM_CENTER)
+    put_rough(T, d2, -20.0, R0, "Ra 1,25")                       # Ø78
+    put_tol(T, d2, O.SIGN_RUNOUT, ["0,03", "Б"], 30.0, 24.0, (34.0, RB), O.TP_UP_CENTER)
+    put_rough(T, d2, 44.0, RB, "Ra 1,25")                        # Ø72
+    put_tol(T, d2, O.SIGN_RUNOUT, ["0,02"], 30.0, -12.0, (BT, -9.0), O.TP_LEFT_CENTER)
+    put_rough(T, d2, s0, 58.0, "Ra 2,5", 90)                     # торец фланца
+    put_rough(T, d2, BT, -22.0, "Ra 2,5", -90)                   # дно (внутренний торец)
 
     # ---- выноски ----
-    leader(d2, s0 + 0.5, R_EAR - 0.5, 6.5, 47.0, ["1×45°"], right=False)
+    leader(d2, 0.5, R0 - 0.5, -2.0, 48.0, ["1×45°"], right=False)      # фаска на Ø78
     leader(d2, L - 0.5, -(RB + 0.5), 22.0, -46.0, ["1×45°"])
     leader(d2, BT + 0.3, RB - 0.3, 5.0, 27.0, ["R1-0,3"])
     leader(d2, s1 + 0.3, -(R0 + 0.3), 14.0, -54.0, ["R1"])
     leader(d2, s0 - 0.3, -(R0 + 0.3), -2.0, -52.0, ["R1-0,3"], right=False)
     leader(d2, s1, 50.0, 24.0, 58.0, ["А"])
     leader(d2, 1.0, RL, 8.0, 18.0, ["В"])
-    leader(d2, 0.3, -(R0 - 0.3), -10.0, -58.0,
+    leader(d2, 0.6, -(R0 - 0.6), -10.0, -56.0,
            ["Цементировать h0,4...0,7 после", "шлифовки h0,2 min, HRCэ ≥ 55"], right=False)
 
     return [
-        ("3", s0, R_EAR, s1, R_EAR, (s0 + s1) / 2, 58.0, H, {}),
-        ("11", s0, R_EAR, L, R0, 15.0, 64.0, H, {"dev": (None, "-0,12")}),
-        ("19", 0, R0, L, R0, 9.5, 70.0, H, {"dev": (None, "-0,28")}),
+        ("3", s0, R_EAR, s1, R_EAR, (s0 + s1) / 2, 62.0, H, {}),
+        ("11", s0, R_EAR, L, R0, 15.0, 68.0, H, {"dev": (None, "-0,12")}),
+        ("19", 0, R0 - G.CH, L, R0, 9.5, 76.0, H, {"dev": (None, "-0,28")}),
         ("Ø65", 0, RL, 0, -RL, -8.0, 0.0, V, {"diam": True}),
-        ("Ø78", 0, R0, 0, -R0, -15.0, 0.0, V, {"diam": True, "dev": (None, "-0,02")}),
+        ("Ø78", G.CH, R0, G.CH, -R0, -28.0, 0.0, V, {"diam": True, "dev": (None, "-0,02")}),
         ("Ø78 справа", L, R0, L, -R0, 26.0, 0.0, V, {"diam": True}),
         ("Ø72", L - G.CH, RB, L - G.CH, -RB, 52.0, 0.0, V, {"diam": True, "dev": ("+0,02", "-0,01")}),
         ("17", BT, 10.0, L, 10.0, 10.0, 10.0, H, {"dev": ("+0,07", None)}),
@@ -485,18 +525,17 @@ def stamp_cols(scale_txt):
             9: GROUP, 110: DEVELOPER, 111: CHECKER}
 
 
-def sheet_texts(d2):
-    """то, что лежит прямо на листе: тех. требования и общая шероховатость."""
-    d2.ksOpenView(0)
-    rough_corner(d2, 362.0, 278.0, "Rz20")
-    y = 118.0
-    for s in NOTES_RIGHT:
-        text(d2, 245.0, y, s, H_NOTE)
-        y -= 8.0
-    y = 100.0
-    for s in NOTES_LEFT:
-        text(d2, 30.0, y, s, H_NOTE)
-        y -= 8.0
+def sheet_texts(kompas, api7, doc, d2):
+    """неуказанная шероховатость и тех. требования — инструментами «Оформление»."""
+    if not O.spec_rough(api7, doc, SPEC_ROUGH, warn):
+        d2.ksOpenView(0)
+        rough_corner(d2, 362.0, 278.0, SPEC_ROUGH.replace(" ", ""))
+    if not O.tech_demand(api7, doc, TT, warn):
+        d2.ksOpenView(0)
+        y = 110.0
+        for i, s in enumerate(TT, start=1):
+            text(d2, 30.0, y, "{}. {}".format(i, s), H_NOTE)
+            y -= 8.0
 
 
 def make_drawing(kompas, app, api7, c):
@@ -508,16 +547,23 @@ def make_drawing(kompas, app, api7, c):
             (SX, SY, "Разрез", section_view)), start=1):
         try:
             K.make_view(kompas, c, d2, x, y, name, number)
-            dims = func(d2)
+            view7 = doc2d7.ViewsAndLayersManager.Views.ActiveView
+            try:
+                T = O.Tools(kompas, api7, c, d2, view7, warn, None)
+            except Exception:
+                T = None
+                warn("инструменты обозначений на виде «{}» не подключились ({}) — допуски/базы/"
+                     "шероховатость нарисованы линиями".format(name, traceback.format_exc().splitlines()[-1]))
+            dims = func(d2, T)
         except Exception:
             warn("вид «{}» — {}".format(name, traceback.format_exc().splitlines()[-1]))
             continue
         try:
-            put_dims(api7, c, doc2d7.ViewsAndLayersManager.Views.ActiveView, dims)
+            put_dims(api7, c, view7, dims)
         except Exception:
             warn("размеры на виде «{}» — {}".format(name, traceback.format_exc().splitlines()[-1]))
     try:
-        sheet_texts(d2)
+        sheet_texts(kompas, api7, doc, d2)
     except Exception:
         warn("тех. требования / общая шероховатость — " + traceback.format_exc().splitlines()[-1])
     K.fill_stamp(kompas, doc, c, stamp_cols(SCALE_TXT))

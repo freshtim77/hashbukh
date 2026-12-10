@@ -1,0 +1,274 @@
+# -*- coding: utf-8 -*-
+"""
+Оформление чертежа «родными» инструментами КОМПАС-3D (API7), а не отрезками:
+  - допуск формы/расположения (рамка с ответвлением-стрелкой)   — ITolerance
+  - обозначение базы                                              — IBase
+  - шероховатость поверхности                                     — IRough
+  - неуказанная шероховатость в правом верхнем углу «√Rz 20 (√)»  — ISpecRough
+  - технические требования над штампом                            — ITechnicalDemand
+
+у каждого объекта есть запасной вариант: если API отказал, рисуется по-старому линиями и в консоль
+пишется предупреждение — такой объект лучше потом заменить руками через меню «Обозначения».
+
+номера спецзнаков КОМПАС (таблица спецзнаков, одинаковая в v21–v24):
+  23 — цилиндричность, 26 — соосность, 27 — позиционный допуск, 28 — радиальное (торцовое) биение,
+  29 — полное биение, 2 — Ø.
+"""
+
+import math
+import traceback
+
+SIGN_RUNOUT = 28
+SIGN_POSITION = 27
+SIGN_CYLINDRICITY = 23
+SIGN_COAXIAL = 26
+
+# ksTablePointEnum — точка рамки, от которой идёт ответвление
+TP_LEFT_BOTTOM, TP_LEFT_CENTER, TP_UP_CENTER, TP_RIGHT_CENTER, TP_BOTTOM_CENTER = 1, 2, 4, 6, 8
+ARROW = 2                  # ksArrowEnum: ksArrow — обычная стрелка
+
+
+def _put(obj, name, value):
+    """записать свойство, только если оно реально есть у интерфейса (makepy молча 'проглатывает' лишнее)."""
+    if name in getattr(type(obj), "_prop_map_put_", {}):
+        setattr(obj, name, value)
+        return True
+    return False
+
+
+def _last(exc_info=None):
+    return traceback.format_exc().splitlines()[-1]
+
+
+class Tools(object):
+    """инструменты оформления в текущем виде. manual — объект со старыми ручными функциями
+    (tol_frame, datum, rough, ...) для запасного варианта."""
+
+    def __init__(self, kompas, api7, c, d2, view7, warn, manual):
+        self.kompas, self.api7, self.c, self.d2 = kompas, api7, c, d2
+        self.warn, self.manual = warn, manual
+        self.sc = api7.ISymbols2DContainer(view7)
+        self.off = self._calibrate()
+
+    # ---------- габарит объекта (API5) в координатах вида ----------
+    def _rect(self, ref):
+        rp = self.kompas.GetParamStruct(self.c.ko_RectParam)
+        rp.Init()
+        if not self.d2.ksGetObjGabaritRect(ref, rp):
+            raise RuntimeError("ksGetObjGabaritRect = 0")
+        b, t = rp.GetpBot(), rp.GetpTop()
+        return (b.x, b.y, t.x, t.y)
+
+    def _calibrate(self):
+        """габарит в API5 может отдаваться в системе листа — меряем сдвиг на временном отрезке."""
+        try:
+            ref = self.d2.ksLineSeg(0.0, 0.0, 10.0, 10.0, 1)
+            x1, y1, _, _ = self._rect(ref)
+            self.d2.ksDeleteObj(ref)
+            return (x1, y1)
+        except Exception:
+            return (0.0, 0.0)
+
+    def _shift_to(self, obj, x, y):
+        """на сколько сдвинуть объект API7, чтобы левый нижний угол его габарита встал в (x, y)
+        координат вида. возвращает (dx, dy, ширина, высота)."""
+        x1, y1, x2, y2 = self._rect(obj.Reference)
+        x1, x2 = x1 - self.off[0], x2 - self.off[0]
+        y1, y2 = y1 - self.off[1], y2 - self.off[1]
+        return x - x1, y - y1, x2 - x1, y2 - y1
+
+    def _move(self, obj, dx, dy):
+        if abs(dx) > 1e-6 or abs(dy) > 1e-6:
+            self.d2.ksMoveObj(obj.Reference, dx, dy)
+
+    # ---------- допуск формы / расположения ----------
+    def _sign_cell(self, line, sign):
+        """спецзнак в ячейку: элементом текста (надёжно), иначе строкой с кодом спецзнака."""
+        try:
+            line.Str = ""
+            it = self.api7.ITextItem(line.Add())
+            it.ItemType = getattr(self.c, "ksTItSpecialSymbol", 0x11)
+            it.Number = sign
+            try:
+                it.Update()
+            except Exception:
+                pass
+        except Exception:
+            line.Str = "@{}~".format(sign)
+
+    def _fill_tol_table(self, tol, sign, cells):
+        tp = self.api7.IToleranceParam(tol)
+        _put(tp, "BasePointPos", TP_LEFT_BOTTOM)
+        _put(tp, "Vertical", False)
+        try:
+            tab = self.api7.ITable(tp.Table)
+            if tab.RowsCount < 1:
+                tab.AddRow(-1, True)
+            need = 1 + len(cells)
+            for _ in range(10):
+                if tab.ColumnsCount >= need:
+                    break
+                tab.AddColumn(tab.ColumnsCount - 1, True)
+            if tab.ColumnsCount < need:
+                raise RuntimeError("в таблице допуска не добавились графы")
+            for col in range(need):
+                cell = self.api7.ITableCell(tab.Cell(0, col))
+                line = self.api7.ITextLine(cell.Text)
+                if col == 0:
+                    self._sign_cell(line, sign)
+                else:
+                    line.Str = cells[col - 1]
+        except Exception:
+            # запасной путь: свойства самого допуска (знак, значение, базы)
+            tp.Sign = sign
+            tp.Value = cells[0]
+            for i, b in enumerate(cells[1:3], start=1):
+                setattr(tp, "BaseValue{}".format(i), b)
+        return tp
+
+    def tolerance(self, sign, cells, x, y, target, branch_from=TP_BOTTOM_CENTER, manual_args=None):
+        """рамка допуска с левым нижним углом в (x, y), ответвление со стрелкой в точку target
+        (target=None — рамка без ответвления, например под полкой выноски).
+        cells — ["0,03", "Б"]: значение, затем базы."""
+        tol = None
+        try:
+            tol = self.sc.Tolerances.Add()
+            self._fill_tol_table(tol, sign, cells)
+            tol.Update()
+            # габарит одной таблицы -> сдвиг; ответвление ставим «до сдвига», а сдвигаем
+            # всё вместе последним действием (чтобы Update() API7 не вернул старое положение)
+            dx, dy, w, h = self._shift_to(tol, x, y)
+            if target is not None:
+                br = self.api7.IBranchs(tol)
+                tx, ty = target[0] - dx, target[1] - dy
+                ok = br.AddBranchByPoint(0, tx, ty)
+                if not ok:
+                    ok = br.AddBranchByPoint(-1, tx, ty)
+                if not ok:
+                    raise RuntimeError("AddBranchByPoint = False")
+                try:
+                    tol.SetBranchPos(0, branch_from)
+                except Exception:
+                    pass
+                try:
+                    tol.SetArrowType(0, ARROW)
+                except Exception:
+                    pass
+                tol.Update()
+            self._move(tol, dx, dy)
+            return w
+        except Exception:
+            self.warn("допуск «{}» через инструмент не вышел ({}) — нарисован линиями, лучше заменить "
+                      "через Обозначения → Допуск формы".format(" ".join(cells), _last()))
+            if tol is not None:
+                try:
+                    tol.Delete()
+                except Exception:
+                    pass
+            if manual_args is not None:
+                manual_args()
+            return None
+
+    # ---------- база ----------
+    def base(self, letter, x0, y0, bx, by, manual_args=None):
+        """знак базы: треугольник на поверхности в (x0, y0), рамка с буквой в (bx, by)."""
+        b = None
+        try:
+            b = self.sc.Bases.Add()
+            _put(b, "AutoSorted", False)
+            b.X0, b.Y0 = x0, y0
+            b.BranchX, b.BranchY = bx, by
+            try:
+                self.api7.IText(b.Text).Str = letter
+            except Exception:
+                pass
+            b.Update()
+            return True
+        except Exception:
+            self.warn("база «{}» через инструмент не вышла ({}) — нарисована линиями, лучше заменить "
+                      "через Обозначения → Обозначение базы".format(letter, _last()))
+            if b is not None:
+                try:
+                    b.Delete()
+                except Exception:
+                    pass
+            if manual_args is not None:
+                manual_args()
+            return False
+
+    # ---------- шероховатость ----------
+    def rough(self, x, y, value, ang=0.0, sign_type=0, manual_args=None):
+        """знак шероховатости остриём в (x, y); ang — поворот знака, как у ручного варианта."""
+        r = None
+        try:
+            r = self.sc.Roughs.Add()
+            rp = self.api7.IRoughParams(r)
+            _put(rp, "SignType", sign_type)
+            _put(rp, "ProcessingByContour", False)
+            rp.RoughParamText.Str = value
+            r.BranchX0, r.BranchY0 = x, y
+            if ang:
+                r.Angle = (r.Angle + ang) % 360.0
+            r.Update()
+            return True
+        except Exception:
+            self.warn("шероховатость «{}» через инструмент не вышла ({}) — нарисована линиями".format(value, _last()))
+            if r is not None:
+                try:
+                    r.Delete()
+                except Exception:
+                    pass
+            if manual_args is not None:
+                manual_args()
+            return False
+
+
+# ---------- то, что лежит на листе ----------
+def spec_rough(api7, doc, value, warn, sign_type=0):
+    """неуказанная шероховатость «√Rz 20 (√)» — Оформление → Неуказанная шероховатость."""
+    try:
+        dd = api7.IDrawingDocument(doc)
+        sr = dd.SpecRough
+        sr.Text = value
+        _put(sr, "AddSign", True)
+        _put(sr, "SignType", sign_type)
+        _put(sr, "AutoPlacement", True)
+        if not sr.Update():
+            raise RuntimeError("Update() = False")
+        return True
+    except Exception:
+        warn("неуказанная шероховатость через инструмент не вышла ({}) — "
+             "поставь: Оформление → Неуказанная шероховатость, {} + (√)".format(_last(), value))
+        return False
+
+
+def tech_demand(api7, doc, lines, warn):
+    """технические требования: Оформление → Технические требования. номера пунктов КОМПАС ставит сам."""
+    try:
+        dd = api7.IDrawingDocument(doc)
+        td = dd.TechnicalDemand
+        txt = td.Text
+        try:
+            txt.Clear()
+        except Exception:
+            pass
+        for s in lines:
+            ln = txt.Add()
+            ln.Str = s
+        _put(td, "AutoPlacement", True)
+        if not td.Update():
+            raise RuntimeError("Update() = False")
+        return True
+    except Exception:
+        try:
+            dd = api7.IDrawingDocument(doc)
+            td = dd.TechnicalDemand
+            td.Text.Str = "\n".join(lines)
+            _put(td, "AutoPlacement", True)
+            if td.Update():
+                return True
+        except Exception:
+            pass
+        warn("технические требования через инструмент не вышли ({}) — вставь: Оформление → "
+             "Технические требования → Ввод, текст пунктов есть в скрипте".format(_last()))
+        return False

@@ -177,17 +177,16 @@ def build(kompas, c, c3):
     sk.EndEdit()
     extrude_both(part, c3, sketch, (G.FL_S1 - G.FL_S0) / 2)
 
-    # 4) проточка концов ушков по Ø111
-    try:
-        extrude_both(part, c3, ring_sketch(part, c3, xoy, G.R_TURN, 80.0), 5.0, cut=True)
-    except Exception as e:
-        warn("проточка Ø111 ({})".format(e))
+    # 4) отдельной проточки нет: габарит Ø112 заложен прямо в контур фланца (концы ушков R8
+    #    на Ø96 дают ровно Ø112), так что лишнего эскиза «Ø111» больше нет.
 
-    # 5) фаска 1x45 на входе в Ø72, скругления R1
+    # 5) фаски 1x45: на входе в Ø72 (открытый торец) и на наружном Ø78 у торца с донышком
     def chamfer(df):
         df.SetChamferParam(True, G.CH, G.CH)
     edge_op(part, c3, c3.o3d_chamfer, [(G.R_BORE, 0, z_open)], chamfer, "фаска 1x45 на Ø72")
+    edge_op(part, c3, c3.o3d_chamfer, [(G.R_OUT, 0, z_bot)], chamfer, "фаска 1x45 на Ø78")
 
+    # скругления R1
     def fil(df):
         df.radius = G.R_FIL
         try:

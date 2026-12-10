@@ -9,9 +9,13 @@
   - 3 ушка: дуга R8 вокруг отверстия Ø9 и дуга R7 вокруг резьбового M6, сверху — общая касательная;
     отверстия Ø9 на Ø96 под 90°, 210°, 330°; M6 тоже на Ø96, смещено на 9 мм по хорде (у верхнего — вправо);
   - тело фланца между ушками — окружность Ø90 (размер в рамке; на разрезе снизу выступ над Ø78 = 6 мм);
-  - слева и справа — вогнутые R38 (центр слева на 11 выше оси), у нижних ушков с острым углом;
+  - слева и справа — вогнутые R38, КАСАТЕЛЬНЫЕ к телу Ø90 (центр R38 на расстоянии 45 + 38 = 83 от оси;
+    левый — на 11 выше горизонтальной оси, правый — на оси); наружу R38 идёт до габарита Ø112,
+    там острый угол, дальше дуга Ø112 до конца ушка;
   - переходы ушко → тело: R15, 4 места (оба бока верхнего ушка и низ нижних);
-  - концы ушков проточены по Ø111 (▽4*).
+  - габарит Ø112-0,5*: Ø96 + 2·R8 = 112 — концы ушков R8 как раз касаются Ø112 изнутри,
+    поэтому никакой отдельной проточки (и «лишнего» эскиза) не нужно, контур фланца сразу
+    строится по Ø112.
 """
 
 import math
@@ -29,15 +33,15 @@ R_FIL = 1.0         # R1
 # ---------------- фланец ----------------
 R_BODY = 45.0       # Ø90 (в рамке) — тело фланца между ушками (теоретический контур штамповки)
 R_HOLES = 48.0      # Ø96 (размер в рамке)
-R_TURN = 55.5       # Ø111-0,5* — проточка по концам ушков
+R_TURN = 56.0       # Ø112-0,5* — габарит фланца (= R_HOLES + EAR_9, концы ушков R8)
 D_HOLE = 9.0        # Ø9, 3 отв.
 D_M6, D_M6_DRILL = 6.0, 5.0
 EAR_9, EAR_M6 = 8.0, 7.0    # R8, R7
 FIL = 15.0          # R15
 NOTCH_R = 38.0      # R38±5
-NOTCH_D = 81.5      # расстояние от оси до центра R38 (самое глубокое место R43,5 — чуть заходит в тело)
-NOTCH_L_Y = 11.0    # левый R38: центр на 11 выше горизонтальной оси
-NOTCH_R_ANG = -2.6  # правый R38: направление на центр, ° (снято с оригинала)
+NOTCH_D = R_BODY + NOTCH_R   # 83: R38 касается тела Ø90 снаружи
+NOTCH_L_Y = 11.0    # левый R38: центр на 11 выше горизонтальной оси (размер 11 на виде)
+NOTCH_R_Y = 0.0     # правый R38: центр на горизонтальной оси
 CHORD = 9.0         # M6 смещено от Ø9 на 9 мм
 ANG_9 = (90.0, 210.0, 330.0)
 
@@ -130,8 +134,14 @@ def outer_tangent(c1, r1, c2, r2):
 def notch_centers():
     yl = NOTCH_L_Y
     cl = (-math.sqrt(NOTCH_D ** 2 - yl ** 2), yl)
-    cr = pol(NOTCH_D, NOTCH_R_ANG)
+    cr = (math.sqrt(NOTCH_D ** 2 - NOTCH_R_Y ** 2), NOTCH_R_Y)
     return cl, cr
+
+
+def notch_touch(c):
+    """точка касания R38 с телом Ø90 (на линии центров)."""
+    d = norm(c)
+    return (c[0] * R_BODY / d, c[1] * R_BODY / d)
 
 
 def flange_outline():
@@ -146,8 +156,7 @@ def flange_outline():
     fa, fa_ear, fa_body = fillet(m0, EAR_M6, -1)        # справа от ушка
     fb, fb_ear, fb_body = fillet(h0, EAR_9, +1)         # слева от ушка
     t_m0, t_h0 = outer_tangent(m0, EAR_M6, h0, EAR_9)
-    # правый R38: от тела (верхняя точка пересечения) — она же конец участка
-    nr_body = max(circ_x(O, R_BODY, cr, NOTCH_R), key=lambda p: ang(p))
+    nr_body = notch_touch(cr)                            # правый R38 касается тела
     el.append(("arc", O, R_BODY, nr_body, fa_body, True))
     el.append(("arc", fa, FIL, fa_body, fa_ear, False))
     el.append(("arc", m0, EAR_M6, fa_ear, t_m0, True))
@@ -155,18 +164,17 @@ def flange_outline():
     el.append(("arc", h0, EAR_9, t_h0, fb_ear, True))
     el.append(("arc", fb, FIL, fb_ear, fb_body, False))
 
-    # --- тело до левого R38, левый R38 до нижнего левого ушка (острый угол) ---
-    nl_body = min(circ_x(O, R_BODY, cl, NOTCH_R), key=lambda p: ang(p) % 360)
+    # --- тело до точки касания левого R38, R38 наружу до габарита Ø112 (острый угол) ---
+    nl_body = notch_touch(cl)
     el.append(("arc", O, R_BODY, fb_body, nl_body, True))
-    nl_ear = first_hit(cl, NOTCH_R, nl_body, False, (m1, EAR_M6))
-    el.append(("arc", cl, NOTCH_R, nl_body, nl_ear, False))
+    nl_out = first_hit(cl, NOTCH_R, nl_body, False, (O, R_TURN))
+    el.append(("arc", cl, NOTCH_R, nl_body, nl_out, False))
 
-    # --- нижнее левое ушко (Ø9 на 210°) ---
-    t_m1, t_h1 = outer_tangent(m1, EAR_M6, h1, EAR_9)
+    # --- Ø112 до конца нижнего левого ушка, R8 вокруг Ø9 (210°), R15 к телу ---
+    tip1 = pol(R_TURN, ANG_9[1])
     fc, fc_ear, fc_body = fillet(h1, EAR_9, +1)
-    el.append(("arc", m1, EAR_M6, nl_ear, t_m1, True))
-    el.append(("line", t_m1, t_h1))
-    el.append(("arc", h1, EAR_9, t_h1, fc_ear, True))
+    el.append(("arc", O, R_TURN, nl_out, tip1, True))
+    el.append(("arc", h1, EAR_9, tip1, fc_ear, True))
     el.append(("arc", fc, FIL, fc_ear, fc_body, False))
 
     # --- низ: тело до нижнего правого ушка ---
@@ -174,13 +182,15 @@ def flange_outline():
     el.append(("arc", O, R_BODY, fc_body, fd_body, True))
     el.append(("arc", fd, FIL, fd_body, fd_ear, False))
 
-    # --- нижнее правое ушко (Ø9 на 330°), дальше правый R38 до тела ---
+    # --- нижнее правое ушко (Ø9 на 330°): R7, касательная, R8 до Ø112, Ø112 до правого R38 ---
     t_m2, t_h2 = outer_tangent(m2, EAR_M6, h2, EAR_9)
+    tip2 = pol(R_TURN, ANG_9[2])
     el.append(("arc", m2, EAR_M6, fd_ear, t_m2, True))
     el.append(("line", t_m2, t_h2))
-    nr_ear = first_hit(h2, EAR_9, t_h2, True, (cr, NOTCH_R))
-    el.append(("arc", h2, EAR_9, t_h2, nr_ear, True))
-    el.append(("arc", cr, NOTCH_R, nr_ear, nr_body, False))
+    el.append(("arc", h2, EAR_9, t_h2, tip2, True))
+    nr_out = first_hit(O, R_TURN, tip2, True, (cr, NOTCH_R))
+    el.append(("arc", O, R_TURN, tip2, nr_out, True))
+    el.append(("arc", cr, NOTCH_R, nr_out, nr_body, False))
     return el
 
 
