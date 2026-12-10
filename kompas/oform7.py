@@ -52,12 +52,15 @@ class Tools(object):
 
     # ---------- габарит объекта (API5) в координатах вида ----------
     def _rect(self, ref):
-        rp = self.kompas.GetParamStruct(self.c.ko_RectParam)
-        rp.Init()
+        rp = self.kompas.GetParamStruct(self.c.ko_RectParam)   # у ksRectParam нет Init()
         if not self.d2.ksGetObjGabaritRect(ref, rp):
             raise RuntimeError("ksGetObjGabaritRect = 0")
         b, t = rp.GetpBot(), rp.GetpTop()
-        return (b.x, b.y, t.x, t.y)
+        if not hasattr(b, "x"):                  # голый IDispatch — оборачиваем
+            from win32com.client import Dispatch
+            b, t = Dispatch(b), Dispatch(t)
+        x1, y1, x2, y2 = b.x, b.y, t.x, t.y
+        return (min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
 
     def _calibrate(self):
         """габарит в API5 может отдаваться в системе листа — меряем сдвиг на временном отрезке."""
