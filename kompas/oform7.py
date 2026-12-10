@@ -183,6 +183,12 @@ class Tools(object):
             except Exception:
                 pass
             b.Update()
+            try:                                     # та же страховка, что у шероховатости
+                rect = self._view_rect(b)
+                if not self._inside(rect, x0, y0) and self._inside(rect, 0.0, 0.0):
+                    self._move(b, x0, y0)
+            except Exception:
+                pass
             return True
         except Exception:
             self.warn("база «{}» через инструмент не вышла ({}) — нарисована линиями, лучше заменить "
@@ -197,19 +203,45 @@ class Tools(object):
             return False
 
     # ---------- шероховатость ----------
+    def _view_rect(self, obj):
+        x1, y1, x2, y2 = self._rect(obj.Reference)
+        return (x1 - self.off[0], y1 - self.off[1], x2 - self.off[0], y2 - self.off[1])
+
+    @staticmethod
+    def _inside(rect, x, y, tol=0.6):
+        return rect[0] - tol <= x <= rect[2] + tol and rect[1] - tol <= y <= rect[3] + tol
+
     def rough(self, x, y, value, ang=0.0, sign_type=0, manual_args=None):
-        """знак шероховатости остриём в (x, y); ang — поворот знака, как у ручного варианта."""
+        """знак шероховатости остриём в (x, y); ang — поворот знака, как у ручного варианта.
+
+        у знака без выноски КОМПАС v24 игнорирует BranchX0/BranchY0 и ставит знак остриём в начало
+        координат вида — поэтому после создания проверяем габарит и, если знак не там, двигаем его
+        остриё из (0, 0) в (x, y)."""
         r = None
         try:
             r = self.sc.Roughs.Add()
             rp = self.api7.IRoughParams(r)
-            _put(rp, "SignType", sign_type)
-            _put(rp, "ProcessingByContour", False)
+            for name, val in (("SignType", sign_type), ("ProcessingByContour", False)):
+                try:
+                    setattr(rp, name, val)
+                except Exception:
+                    pass
             rp.RoughParamText.Str = value
-            r.BranchX0, r.BranchY0 = x, y
+            try:
+                r.BranchX0, r.BranchY0 = x, y
+            except Exception:
+                pass
             if ang:
                 r.Angle = (r.Angle + ang) % 360.0
             r.Update()
+            rect = self._view_rect(r)
+            if not self._inside(rect, x, y):
+                if not self._inside(rect, 0.0, 0.0):
+                    raise RuntimeError("знак встал непонятно куда: габарит {:.1f},{:.1f}..{:.1f},{:.1f}".format(*rect))
+                self._move(r, x, y)                 # остриё из (0, 0) в (x, y)
+                rect = self._view_rect(r)
+                if not self._inside(rect, x, y):
+                    raise RuntimeError("после сдвига знак не на месте")
             return True
         except Exception:
             self.warn("шероховатость «{}» через инструмент не вышла ({}) — нарисована линиями".format(value, _last()))
