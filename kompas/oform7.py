@@ -23,6 +23,61 @@ SIGN_POSITION = 27
 SIGN_CYLINDRICITY = 23
 SIGN_COAXIAL = 26
 
+# спецзнаки КОМПАСа (через API в КОМПАС 23 символы Ø × ≥ уходят в кодировке 1251 и превращаются в Ш Ч ?)
+SPEC = {"Ø": 2, "×": 4, "≥": 7}
+TXT_SPECIAL = 0x11          # ksTItSpecialSymbol
+H_NOTE = 3.5                # высота шрифта ТТ, мм (чтобы ТТ поместились над штампом)
+
+
+def plain_text(s):
+    return s.replace("Ø", "диам. ").replace("×", "x").replace("≥", ">=")
+
+
+def fill_text(api7, itext, lines, height=None):
+    """записать строки в IText; спецсимволы — элементами-спецзнаками. height — высота шрифта, мм."""
+    if isinstance(lines, str):
+        lines = [lines]
+    try:
+        try:
+            itext.Clear()
+        except Exception:
+            pass
+        for s in lines:
+            tl = api7.ITextLine(itext.Add())
+            parts, buf = [], ""
+            for ch in s:
+                if ch in SPEC:
+                    if buf:
+                        parts.append(buf)
+                        buf = ""
+                    parts.append(SPEC[ch])
+                else:
+                    buf += ch
+            if buf:
+                parts.append(buf)
+            for p in parts:
+                it = api7.ITextItem(tl.Add())
+                if isinstance(p, int):
+                    it.ItemType = TXT_SPECIAL
+                    it.Number = p
+                else:
+                    it.ItemType = 0
+                    it.Str = p
+                if height:
+                    try:
+                        api7.ITextFont(it).Height = height
+                    except Exception:
+                        pass
+                try:
+                    it.Update()
+                except Exception:
+                    pass
+        return True
+    except Exception:
+        itext.Str = "\n".join(plain_text(x) for x in lines)
+        return False
+
+
 # ksTablePointEnum — точка рамки, от которой идёт ответвление
 TP_LEFT_BOTTOM, TP_LEFT_CENTER, TP_UP_CENTER, TP_RIGHT_CENTER, TP_BOTTOM_CENTER = 1, 2, 4, 6, 8
 ARROW = 2                  # ksArrowEnum: ksArrow — обычная стрелка
@@ -114,6 +169,10 @@ class Tools(object):
                 tab.AddColumn(tab.ColumnsCount - 1, True)
             if tab.ColumnsCount < need:
                 raise RuntimeError("в таблице допуска не добавились графы")
+            for _ in range(10):                      # лишние пустые графы — убрать
+                if tab.ColumnsCount <= need:
+                    break
+                tab.DeleteColumn(tab.ColumnsCount - 1)
             for col in range(need):
                 cell = self.api7.ITableCell(tab.Cell(0, col))
                 line = self.api7.ITextLine(cell.Text)
@@ -129,7 +188,7 @@ class Tools(object):
                 setattr(tp, "BaseValue{}".format(i), b)
         return tp
 
-    def tolerance(self, sign, cells, x, y, target, branch_from=TP_BOTTOM_CENTER, manual_args=None):
+    def tolerance(self, sign, cells, x, y, target, branch_from=TP_BOTTOM_CENTER, manual_args=None, anchor="lb"):
         """рамка допуска с левым нижним углом в (x, y), ответвление со стрелкой в точку target
         (target=None — рамка без ответвления, например под полкой выноски).
         cells — ["0,03", "Б"]: значение, затем базы."""
@@ -141,6 +200,8 @@ class Tools(object):
             # габарит одной таблицы -> сдвиг; ответвление ставим «до сдвига», а сдвигаем
             # всё вместе последним действием (чтобы Update() API7 не вернул старое положение)
             dx, dy, w, h = self._shift_to(tol, x, y)
+            if anchor == "lt":                       # (x, y) — левый верхний угол рамки
+                dy -= h
             if target is not None:
                 br = self.api7.IBranchs(tol)
                 tx, ty = target[0] - dx, target[1] - dy
@@ -315,7 +376,7 @@ class Tools(object):
     def _rough_on_leader(self, x, y, value, target, sign_type):
         """вариант 3: линия-выноска инструментом (стрелка на поверхность, полка от (x, y) вправо)
         и знак шероховатости инструментом, стоящий остриём на этой полке."""
-        if not self.leader(target[0], target[1], x, y, "\u00a0" * 12, quiet=True):
+        if not self.leader(target[0], target[1], x, y, "\u00a0" * 11, quiet=True):
             raise RuntimeError("выноска под знак не встала")
         self._rough_plain(x + 3.0, y, value, 0.0, sign_type)
         return True
@@ -368,9 +429,9 @@ class Tools(object):
                 ld.ShelfDirection = 1 if right else -1
             except Exception:
                 ld.SetShelfDirection(1 if right else -1)
-            self._leader_text(ld, "TextOnShelf").Str = on
+            fill_text(self.api7, self._leader_text(ld, "TextOnShelf"), on)
             if under:
-                self._leader_text(ld, "TextUnderShelf").Str = under
+                fill_text(self.api7, self._leader_text(ld, "TextUnderShelf"), under)
             try:
                 L.ArrowType = ARROW if arrow else 0
             except Exception:
@@ -386,6 +447,49 @@ class Tools(object):
                     L.Delete()
                 except Exception:
                     pass
+            if manual_args is not None:
+                manual_args()
+            return False
+
+    # ---------- обозначение центра и осевая линия (Обозначения) ----------
+    def centre(self, x, y, semi, two_axis=True, manual_args=None):
+        m = None
+        try:
+            m = self.sc.CentreMarkers.Add()
+            m.X, m.Y = x, y
+            try:
+                m.SignType = 2 if two_axis else 0    # ksCMTwoAxis / ksCMPlusPoint
+            except Exception:
+                pass
+            try:
+                m.SemiAxisAutoLength = False
+            except Exception:
+                pass
+            try:
+                m.SemiAxisLength = semi
+            except Exception:
+                pass
+            if not m.Update():
+                raise RuntimeError("Update() = False")
+            return True
+        except Exception:
+            self.warn("обозначение центра через инструмент не вышло ({}) — нарисовано линиями".format(_last()))
+            self._drop(m)
+            if manual_args is not None:
+                manual_args()
+            return False
+
+    def axis(self, x1, y1, x2, y2, manual_args=None):
+        a = None
+        try:
+            a = self.sc.AxisLines.Add()
+            a.X1, a.Y1, a.X2, a.Y2 = x1, y1, x2, y2
+            if not a.Update():
+                raise RuntimeError("Update() = False")
+            return True
+        except Exception:
+            self.warn("осевая линия через инструмент не вышла ({}) — нарисована линией".format(_last()))
+            self._drop(a)
             if manual_args is not None:
                 manual_args()
             return False
@@ -412,14 +516,24 @@ class Tools(object):
         if rect:
             t.Rectangle = True
 
-    def radial(self, xc, yc, r, ang, suffix=None, under=None, text_pos=None, manual_args=None):
-        """радиус: центр (xc, yc), стрелка на дуге в направлении ang (°) от центра."""
+    def radial(self, xc, yc, r, ang, suffix=None, under=None, text_pos=None, manual_args=None,
+               shelf=None, shelf_right=True):
+        """радиус: центр (xc, yc), стрелка на дуге в направлении ang (°) от центра.
+        shelf=(x, y) — надпись на полке, полка начинается в этой точке."""
         d = None
         try:
             d = self.sc.RadialDimensions.Add()
             d.Xc, d.Yc, d.Radius, d.Angle = xc, yc, r, ang
             self._dim_text(d, suffix=suffix, under=under)
-            if text_pos is not None:
+            if shelf is not None:
+                try:
+                    dp = self.api7.IDimensionParams(d)
+                    dp.TextType = 2                  # ksDTPOnShelf
+                    dp.ShelfDirection = 1 if shelf_right else -1
+                    d.ShelfX, d.ShelfY = shelf
+                except Exception:
+                    pass
+            elif text_pos is not None:
                 try:
                     self.api7.IDimensionParams(d).TextPos = text_pos
                 except Exception:
@@ -504,6 +618,19 @@ def tech_demand(api7, doc, lines, warn):
                 ln.Numbering = 2 if i == 0 else 1
             except Exception:
                 ln.Str = "{}. {}".format(i + 1, s)
+            try:                                     # шрифт 3,5 — чтобы ТТ не залезли на разрез
+                for k in range(ln.Count):
+                    try:
+                        it = ln.GetTextItem(k)
+                    except Exception:
+                        it = ln.TextItem(k)
+                    api7.ITextFont(it).Height = H_NOTE
+                    try:
+                        it.Update()
+                    except Exception:
+                        pass
+            except Exception:
+                pass
         _put(td, "AutoPlacement", True)
         if not td.Update():
             raise RuntimeError("Update() = False")
