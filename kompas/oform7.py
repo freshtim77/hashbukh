@@ -232,55 +232,115 @@ class Tools(object):
         if not ok:
             raise RuntimeError("AddBranchByPoint = False")
 
-    def rough(self, x, y, value, ang=0.0, sign_type=0, leader_to=None, manual_args=None):
-        """знак шероховатости. без выноски — остриём в (x, y), ang — поворот знака;
-        с выноской (leader_to = точка на поверхности) — знак на полке в (x, y), стрелка в leader_to
-        (ГОСТ 2.309: «на полке линии-выноски»)."""
+    def _new_rough(self, value, sign_type):
+        r = self.sc.Roughs.Add()
+        rp = self.api7.IRoughParams(r)
+        for name, val in (("SignType", sign_type), ("ProcessingByContour", False)):
+            try:
+                setattr(rp, name, val)
+            except Exception:
+                pass
+        rp.RoughParamText.Str = value
+        return r, rp
+
+    @staticmethod
+    def _drop(obj):
+        if obj is not None:
+            try:
+                obj.Delete()
+            except Exception:
+                pass
+
+    def _rough_plain(self, x, y, value, ang, sign_type):
+        """знак без выноски остриём в (x, y). поворот — только если ang != 0 (в КОМПАС 23 у IRough
+        нет свойства Angle, поэтому вертикальные поверхности оформляем знаком на выноске)."""
         r = None
         try:
-            r = self.sc.Roughs.Add()
-            rp = self.api7.IRoughParams(r)
-            for name, val in (("SignType", sign_type), ("ProcessingByContour", False)):
-                try:
-                    setattr(rp, name, val)
-                except Exception:
-                    pass
-            rp.RoughParamText.Str = value
+            r, rp = self._new_rough(value, sign_type)
             try:
                 br = self.api7.IBranchs(r)
-                br.X0, br.Y0 = x, y                  # точка привязки знака / начало полки
+                br.X0, br.Y0 = x, y
             except Exception:
-                br = None
-            if leader_to is None:
-                try:
-                    r.BranchX0, r.BranchY0 = x, y
-                except Exception:
-                    pass
-            if ang and leader_to is None:
+                pass
+            try:
+                r.BranchX0, r.BranchY0 = x, y
+            except Exception:
+                pass
+            if ang:
                 r.Angle = (r.Angle + ang) % 360.0
             r.Update()
             dx, dy = self._anchor_shift(r, x, y)
-            if leader_to is not None:
-                if br is None:
-                    br = self.api7.IBranchs(r)
-                self._add_branch(br, leader_to[0] - dx, leader_to[1] - dy)
-                try:
-                    r.SetBranchArrowType(0, ARROW)
-                except Exception:
-                    pass
-                r.Update()
             self._move(r, dx, dy)
             return True
         except Exception:
-            self.warn("шероховатость «{}» через инструмент не вышла ({}) — нарисована линиями".format(value, _last()))
-            if r is not None:
-                try:
-                    r.Delete()
-                except Exception:
-                    pass
-            if manual_args is not None:
-                manual_args()
-            return False
+            self._drop(r)
+            raise
+
+    def _rough_leader_params(self, x, y, value, target, sign_type):
+        """вариант 1: знак с выноской через параметры IRoughParams (начало выноски — на поверхности,
+        длина и угол ножки, полка вправо). проверяем по габариту, что всё встало куда надо."""
+        r = None
+        try:
+            r, rp = self._new_rough(value, sign_type)
+            r.BranchX0, r.BranchY0 = target
+            rp.LeaderLength = math.hypot(x - target[0], y - target[1])
+            rp.LeaderAngle = math.degrees(math.atan2(y - target[1], x - target[0])) % 360.0
+            rp.ShelfDirection = 1
+            r.Update()
+            rect = self._view_rect(r)
+            if not (self._inside(rect, target[0], target[1], 1.0) and self._inside(rect, x, y, 1.5)):
+                raise RuntimeError("знак с выноской встал не туда")
+            return True
+        except Exception:
+            self._drop(r)
+            raise
+
+    def _rough_leader_branch(self, x, y, value, target, sign_type):
+        """вариант 2: знак в (x, y) + ответвление через IBranchs (в КОМПАС 23 не работает)."""
+        r = None
+        try:
+            r, rp = self._new_rough(value, sign_type)
+            br = self.api7.IBranchs(r)
+            br.X0, br.Y0 = x, y
+            r.Update()
+            dx, dy = self._anchor_shift(r, x, y)
+            self._add_branch(br, target[0] - dx, target[1] - dy)
+            r.Update()
+            self._move(r, dx, dy)
+            return True
+        except Exception:
+            self._drop(r)
+            raise
+
+    def _rough_on_leader(self, x, y, value, target, sign_type):
+        """вариант 3: линия-выноска инструментом (стрелка на поверхность, полка от (x, y) вправо)
+        и знак шероховатости инструментом, стоящий остриём на этой полке."""
+        if not self.leader(target[0], target[1], x, y, "\u00a0" * 12, quiet=True):
+            raise RuntimeError("выноска под знак не встала")
+        self._rough_plain(x + 3.0, y, value, 0.0, sign_type)
+        return True
+
+    def rough(self, x, y, value, ang=0.0, sign_type=0, leader_to=None, manual_args=None):
+        """знак шероховатости. без выноски — остриём в (x, y), ang — поворот знака;
+        с выноской (leader_to = точка на поверхности) — знак на полке, полка начинается в (x, y)
+        и идёт вправо, стрелка в leader_to (ГОСТ 2.309: «на полке линии-выноски»)."""
+        errs = []
+        if leader_to is None:
+            ways = [lambda: self._rough_plain(x, y, value, ang, sign_type)]
+        else:
+            ways = [lambda: self._rough_leader_params(x, y, value, leader_to, sign_type),
+                    lambda: self._rough_leader_branch(x, y, value, leader_to, sign_type),
+                    lambda: self._rough_on_leader(x, y, value, leader_to, sign_type)]
+        for way in ways:
+            try:
+                return way()
+            except Exception:
+                errs.append(_last())
+        self.warn("шероховатость «{}» через инструмент не вышла ({}) — нарисована линиями".format(
+            value, " | ".join(errs)))
+        if manual_args is not None:
+            manual_args()
+        return False
 
     # ---------- линия-выноска (Обозначения → Линия-выноска) ----------
     def _leader_text(self, ld, name):
@@ -294,7 +354,7 @@ class Tools(object):
                 continue
         raise RuntimeError("нет доступа к тексту выноски ({})".format(name))
 
-    def leader(self, px, py, kx, ky, on, under=None, right=True, arrow=True, manual_args=None):
+    def leader(self, px, py, kx, ky, on, under=None, right=True, arrow=True, manual_args=None, quiet=False):
         """выноска: стрелка в (px, py), начало полки в (kx, ky), полка вправо/влево,
         on — текст над полкой, under — под полкой."""
         L = None
@@ -319,7 +379,8 @@ class Tools(object):
                 raise RuntimeError("Update() = False")
             return True
         except Exception:
-            self.warn("выноска «{}» через инструмент не вышла ({}) — нарисована линиями".format(on, _last()))
+            if not quiet:
+                self.warn("выноска «{}» через инструмент не вышла ({}) — нарисована линиями".format(on, _last()))
             if L is not None:
                 try:
                     L.Delete()
