@@ -337,41 +337,91 @@ class Tools(object):
             self._drop(r)
             raise
 
-    def _rough_leader_params(self, x, y, value, target, sign_type):
-        """вариант 1: знак с выноской через параметры IRoughParams (начало выноски — на поверхности,
-        длина и угол ножки, полка вправо). проверяем по габариту, что всё встало куда надо."""
-        r = None
-        try:
-            r, rp = self._new_rough(value, sign_type)
-            r.BranchX0, r.BranchY0 = target
-            rp.LeaderLength = math.hypot(x - target[0], y - target[1])
-            rp.LeaderAngle = math.degrees(math.atan2(y - target[1], x - target[0])) % 360.0
-            rp.ShelfDirection = 1
-            r.Update()
-            rect = self._view_rect(r)
-            if not (self._inside(rect, target[0], target[1], 1.0) and self._inside(rect, x, y, 1.5)):
-                raise RuntimeError("знак с выноской встал не туда")
-            return True
-        except Exception:
-            self._drop(r)
-            raise
+    def _shelf_right(self, rp):
+        """включить у знака полку вправо (без полки КОМПАС не даёт добавить знаку выноску —
+        отсюда «AddBranchByPoint = False» в прошлый раз)."""
+        for v in (getattr(self.c, "ksLSRight", None), 1):
+            if v is None:
+                continue
+            try:
+                rp.ShelfDirection = v
+                return True
+            except Exception:
+                continue
+        return False
 
-    def _rough_leader_branch(self, x, y, value, target, sign_type):
-        """вариант 2: знак в (x, y) + ответвление через IBranchs (в КОМПАС 23 не работает)."""
+    def _rough_check(self, r, x, y, target):
+        rect = self._view_rect(r)
+        if not (self._inside(rect, target[0], target[1], 1.5) and self._inside(rect, x, y, 2.0)):
+            raise RuntimeError("знак встал не туда: габарит {:.1f},{:.1f}..{:.1f},{:.1f}".format(*rect))
+
+    def _rough_shelf_branch(self, x, y, value, target, sign_type, branch_first):
+        """вариант 1 (родной знак «на полке линии-выноски»): полка вправо от (x, y),
+        ответвление-выноска со стрелкой в target — один объект «Шероховатость»."""
         r = None
         try:
             r, rp = self._new_rough(value, sign_type)
+            self._shelf_right(rp)
             br = self.api7.IBranchs(r)
             br.X0, br.Y0 = x, y
+            _put(r, "ShelfX", x)
+            _put(r, "ShelfY", y)
+            if branch_first:
+                self._add_branch(br, target[0], target[1])
+                r.Update()
+                self._rough_check(r, x, y, target)
+                return True
             r.Update()
             dx, dy = self._anchor_shift(r, x, y)
             self._add_branch(br, target[0] - dx, target[1] - dy)
             r.Update()
             self._move(r, dx, dy)
+            self._rough_check(r, x, y, target)
             return True
         except Exception:
             self._drop(r)
             raise
+
+    def _rough_shelf_props(self, x, y, value, target, sign_type):
+        """вариант 2: то же через свойства: начало выноски BranchX0/Y0 = target, полка ShelfX/Y."""
+        r = None
+        try:
+            r, rp = self._new_rough(value, sign_type)
+            self._shelf_right(rp)
+            r.BranchX0, r.BranchY0 = target
+            if not (_put(r, "ShelfX", x) and _put(r, "ShelfY", y)):
+                rp.LeaderLength = math.hypot(x - target[0], y - target[1])
+                rp.LeaderAngle = math.degrees(math.atan2(y - target[1], x - target[0])) % 360.0
+            r.Update()
+            self._rough_check(r, x, y, target)
+            return True
+        except Exception:
+            self._drop(r)
+            raise
+
+    def _rough_diag(self):
+        """один раз печатаем, что умеет знак шероховатости в этой версии КОМПАСа (для доводки)."""
+        if getattr(self, "_diag_done", False):
+            return
+        self._diag_done = True
+        try:
+            r = self.sc.Roughs.Add()
+            rp = self.api7.IRoughParams(r)
+            print("    [диагностика] IRough:", sorted(getattr(type(r), "_prop_map_put_", {}).keys()))
+            print("    [диагностика] IRoughParams:", sorted(getattr(type(rp), "_prop_map_put_", {}).keys()))
+            try:
+                print("    [диагностика] ShelfDirection по умолчанию:", rp.ShelfDirection)
+            except Exception:
+                pass
+            names = {}
+            for dct in getattr(self.c, "__dicts__", []):
+                for k, v in dct.items():
+                    if k.startswith("ksLS") or "Shelf" in k:
+                        names[k] = v
+            print("    [диагностика] константы полки:", names)
+            self._drop(r)
+        except Exception:
+            pass
 
     def _rough_on_leader(self, x, y, value, target, sign_type):
         """вариант 3: линия-выноска инструментом (стрелка на поверхность, полка от (x, y) вправо)
@@ -389,12 +439,22 @@ class Tools(object):
         if leader_to is None:
             ways = [lambda: self._rough_plain(x, y, value, ang, sign_type)]
         else:
-            ways = [lambda: self._rough_leader_params(x, y, value, leader_to, sign_type),
-                    lambda: self._rough_leader_branch(x, y, value, leader_to, sign_type),
-                    lambda: self._rough_on_leader(x, y, value, leader_to, sign_type)]
+            ways = [lambda: self._rough_shelf_branch(x, y, value, leader_to, sign_type, False),
+                    lambda: self._rough_shelf_branch(x, y, value, leader_to, sign_type, True),
+                    lambda: self._rough_shelf_props(x, y, value, leader_to, sign_type)]
         for way in ways:
             try:
                 return way()
+            except Exception:
+                errs.append(_last())
+        if leader_to is not None:
+            # родной знак с выноской не встал — крайний случай: выноска + знак на её полке
+            self.warn("шероховатость «{}»: знак с собственной выноской КОМПАС через API не принял ({}) — "
+                      "поставлен знак на полке отдельной выноски; пришли мне вывод консоли".format(
+                          value, " | ".join(errs)))
+            self._rough_diag()
+            try:
+                return self._rough_on_leader(x, y, value, leader_to, sign_type)
             except Exception:
                 errs.append(_last())
         self.warn("шероховатость «{}» через инструмент не вышла ({}) — нарисована линиями".format(
