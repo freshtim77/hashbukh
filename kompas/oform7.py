@@ -214,12 +214,28 @@ class Tools(object):
     def _inside(rect, x, y, tol=0.6):
         return rect[0] - tol <= x <= rect[2] + tol and rect[1] - tol <= y <= rect[3] + tol
 
-    def rough(self, x, y, value, ang=0.0, sign_type=0, manual_args=None):
-        """знак шероховатости остриём в (x, y); ang — поворот знака, как у ручного варианта.
+    def _anchor_shift(self, obj, x, y):
+        """после Update(): если объект встал не в (x, y), а в начало координат вида (так бывает
+        у знаков без выноски), возвращает нужный сдвиг (x, y); если на месте — (0, 0)."""
+        rect = self._view_rect(obj)
+        if self._inside(rect, x, y):
+            return 0.0, 0.0
+        if self._inside(rect, 0.0, 0.0):
+            return x, y
+        raise RuntimeError("объект встал непонятно куда: габарит {:.1f},{:.1f}..{:.1f},{:.1f}".format(*rect))
 
-        у знака без выноски КОМПАС v24 игнорирует BranchX0/BranchY0 и ставит знак остриём в начало
-        координат вида — поэтому после создания проверяем габарит и, если знак не там, двигаем его
-        остриё из (0, 0) в (x, y)."""
+    @staticmethod
+    def _add_branch(obj_branchs, x, y):
+        ok = obj_branchs.AddBranchByPoint(0, x, y)
+        if not ok:
+            ok = obj_branchs.AddBranchByPoint(-1, x, y)
+        if not ok:
+            raise RuntimeError("AddBranchByPoint = False")
+
+    def rough(self, x, y, value, ang=0.0, sign_type=0, leader_to=None, manual_args=None):
+        """знак шероховатости. без выноски — остриём в (x, y), ang — поворот знака;
+        с выноской (leader_to = точка на поверхности) — знак на полке в (x, y), стрелка в leader_to
+        (ГОСТ 2.309: «на полке линии-выноски»)."""
         r = None
         try:
             r = self.sc.Roughs.Add()
@@ -231,26 +247,157 @@ class Tools(object):
                     pass
             rp.RoughParamText.Str = value
             try:
-                r.BranchX0, r.BranchY0 = x, y
+                br = self.api7.IBranchs(r)
+                br.X0, br.Y0 = x, y                  # точка привязки знака / начало полки
             except Exception:
-                pass
-            if ang:
+                br = None
+            if leader_to is None:
+                try:
+                    r.BranchX0, r.BranchY0 = x, y
+                except Exception:
+                    pass
+            if ang and leader_to is None:
                 r.Angle = (r.Angle + ang) % 360.0
             r.Update()
-            rect = self._view_rect(r)
-            if not self._inside(rect, x, y):
-                if not self._inside(rect, 0.0, 0.0):
-                    raise RuntimeError("знак встал непонятно куда: габарит {:.1f},{:.1f}..{:.1f},{:.1f}".format(*rect))
-                self._move(r, x, y)                 # остриё из (0, 0) в (x, y)
-                rect = self._view_rect(r)
-                if not self._inside(rect, x, y):
-                    raise RuntimeError("после сдвига знак не на месте")
+            dx, dy = self._anchor_shift(r, x, y)
+            if leader_to is not None:
+                if br is None:
+                    br = self.api7.IBranchs(r)
+                self._add_branch(br, leader_to[0] - dx, leader_to[1] - dy)
+                try:
+                    r.SetBranchArrowType(0, ARROW)
+                except Exception:
+                    pass
+                r.Update()
+            self._move(r, dx, dy)
             return True
         except Exception:
             self.warn("шероховатость «{}» через инструмент не вышла ({}) — нарисована линиями".format(value, _last()))
             if r is not None:
                 try:
                     r.Delete()
+                except Exception:
+                    pass
+            if manual_args is not None:
+                manual_args()
+            return False
+
+    # ---------- линия-выноска (Обозначения → Линия-выноска) ----------
+    def _leader_text(self, ld, name):
+        for get in (lambda: getattr(ld, "Get" + name)(0), lambda: getattr(ld, name)(0),
+                    lambda: getattr(ld, name)):
+            try:
+                t = get()
+                if t is not None:
+                    return self.api7.IText(t)
+            except Exception:
+                continue
+        raise RuntimeError("нет доступа к тексту выноски ({})".format(name))
+
+    def leader(self, px, py, kx, ky, on, under=None, right=True, arrow=True, manual_args=None):
+        """выноска: стрелка в (px, py), начало полки в (kx, ky), полка вправо/влево,
+        on — текст над полкой, under — под полкой."""
+        L = None
+        try:
+            L = self.sc.Leaders.Add(getattr(self.c, "ksDrLeader", 20))
+            ld = self.api7.ILeader(L)
+            br = self.api7.IBranchs(L)
+            br.X0, br.Y0 = kx, ky
+            self._add_branch(br, px, py)
+            try:
+                ld.ShelfDirection = 1 if right else -1
+            except Exception:
+                ld.SetShelfDirection(1 if right else -1)
+            self._leader_text(ld, "TextOnShelf").Str = on
+            if under:
+                self._leader_text(ld, "TextUnderShelf").Str = under
+            try:
+                L.ArrowType = ARROW if arrow else 0
+            except Exception:
+                pass
+            if not L.Update():
+                raise RuntimeError("Update() = False")
+            return True
+        except Exception:
+            self.warn("выноска «{}» через инструмент не вышла ({}) — нарисована линиями".format(on, _last()))
+            if L is not None:
+                try:
+                    L.Delete()
+                except Exception:
+                    pass
+            if manual_args is not None:
+                manual_args()
+            return False
+
+    # ---------- радиальный и диаметральный размеры (Размеры) ----------
+    def _dim_text(self, d, suffix=None, under=None, low=None, high=None, rect=False):
+        t = self.api7.IDimensionText(d)
+        if suffix:
+            t.Suffix.Str = suffix
+        if under:
+            try:
+                t.TextUnder.Str = under
+            except Exception:
+                t.Suffix.Str = (suffix or "") + " " + under
+        if low or high:
+            try:
+                t.DeviationOn = True
+                if high:
+                    t.HighDeviation.Str = high
+                if low:
+                    t.LowDeviation.Str = low
+            except Exception:
+                t.Suffix.Str = (high or "") + (low or "") + (suffix or "")
+        if rect:
+            t.Rectangle = True
+
+    def radial(self, xc, yc, r, ang, suffix=None, under=None, text_pos=None, manual_args=None):
+        """радиус: центр (xc, yc), стрелка на дуге в направлении ang (°) от центра."""
+        d = None
+        try:
+            d = self.sc.RadialDimensions.Add()
+            d.Xc, d.Yc, d.Radius, d.Angle = xc, yc, r, ang
+            self._dim_text(d, suffix=suffix, under=under)
+            if text_pos is not None:
+                try:
+                    self.api7.IDimensionParams(d).TextPos = text_pos
+                except Exception:
+                    pass
+            if not d.Update():
+                raise RuntimeError("Update() = False")
+            return True
+        except Exception:
+            self.warn("радиус R{:g} через инструмент не вышел ({}) — нарисован линиями".format(r, _last()))
+            if d is not None:
+                try:
+                    d.Delete()
+                except Exception:
+                    pass
+            if manual_args is not None:
+                manual_args()
+            return False
+
+    def diametral(self, xc, yc, r, ang, low=None, suffix=None, rect=False, text_pos=None, manual_args=None):
+        """диаметр окружности (xc, yc, r), размерная линия под углом ang (°);
+        text_pos=1 — надпись за дугой по направлению ang, 0 — авто."""
+        d = None
+        try:
+            d = self.sc.DiametralDimensions.Add()
+            d.Xc, d.Yc, d.Radius, d.Angle = xc, yc, r, ang
+            self._dim_text(d, suffix=suffix, low=low, rect=rect)
+            if text_pos is not None:
+                try:
+                    self.api7.IDimensionParams(d).TextPos = text_pos
+                except Exception:
+                    pass
+            if not d.Update():
+                raise RuntimeError("Update() = False")
+            return True
+        except Exception:
+            self.warn("диаметр Ø{:g} через инструмент не вышел ({}) — нарисован линиями".format(2 * r, _last()))
+            if d is not None:
+                try:
+                    d.Delete()
                 except Exception:
                     pass
             if manual_args is not None:
@@ -278,7 +425,9 @@ def spec_rough(api7, doc, value, warn, sign_type=0):
 
 
 def tech_demand(api7, doc, lines, warn):
-    """технические требования: Оформление → Технические требования. номера пунктов КОМПАС ставит сам."""
+    """технические требования: Оформление → Технические требования, пункты пронумерованы
+    (нумерация абзацев КОМПАСа: ksTNumbNewNumber = 2 у первого, ksTNumbNumber = 1 у остальных;
+    если нумерацию через API включить не вышло — номера «1.», «2.» пишутся в сам текст)."""
     try:
         dd = api7.IDrawingDocument(doc)
         td = dd.TechnicalDemand
@@ -287,9 +436,13 @@ def tech_demand(api7, doc, lines, warn):
             txt.Clear()
         except Exception:
             pass
-        for s in lines:
-            ln = txt.Add()
+        for i, s in enumerate(lines):
+            ln = api7.ITextLine(txt.Add())
             ln.Str = s
+            try:
+                ln.Numbering = 2 if i == 0 else 1
+            except Exception:
+                ln.Str = "{}. {}".format(i + 1, s)
         _put(td, "AutoPlacement", True)
         if not td.Update():
             raise RuntimeError("Update() = False")
@@ -298,7 +451,7 @@ def tech_demand(api7, doc, lines, warn):
         try:
             dd = api7.IDrawingDocument(doc)
             td = dd.TechnicalDemand
-            td.Text.Str = "\n".join(lines)
+            td.Text.Str = "\n".join("{}. {}".format(i, s) for i, s in enumerate(lines, start=1))
             _put(td, "AutoPlacement", True)
             if td.Update():
                 return True
