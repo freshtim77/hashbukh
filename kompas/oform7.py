@@ -355,43 +355,19 @@ class Tools(object):
         if not (self._inside(rect, target[0], target[1], 1.5) and self._inside(rect, x, y, 2.0)):
             raise RuntimeError("знак встал не туда: габарит {:.1f},{:.1f}..{:.1f},{:.1f}".format(*rect))
 
-    def _rough_shelf_branch(self, x, y, value, target, sign_type, branch_first):
-        """вариант 1 (родной знак «на полке линии-выноски»): полка вправо от (x, y),
-        ответвление-выноска со стрелкой в target — один объект «Шероховатость»."""
+    def _rough_leader(self, x, y, value, target, sign_type):
+        """знак шероховатости на полке собственной линии-выноски — ОДИН объект «Шероховатость».
+        проверено на КОМПАС 23 (diag_rough.py, опыт 12): порядок важен —
+        1) ShelfDirection = 1 (полка вправо; 2 — вверх, -1 — влево), 2) BranchX0/Y0 = точка на поверхности
+        (там стрелка), 3) LeaderLength/LeaderAngle — ножка от поверхности до начала полки (x, y).
+        знак встаёт на полку: x..x+~28, y..y+~9 (при тексте 5 мм)."""
         r = None
         try:
             r, rp = self._new_rough(value, sign_type)
-            self._shelf_right(rp)
-            br = self.api7.IBranchs(r)
-            br.X0, br.Y0 = x, y
-            _put(r, "ShelfX", x)
-            _put(r, "ShelfY", y)
-            if branch_first:
-                self._add_branch(br, target[0], target[1])
-                r.Update()
-                self._rough_check(r, x, y, target)
-                return True
-            r.Update()
-            dx, dy = self._anchor_shift(r, x, y)
-            self._add_branch(br, target[0] - dx, target[1] - dy)
-            r.Update()
-            self._move(r, dx, dy)
-            self._rough_check(r, x, y, target)
-            return True
-        except Exception:
-            self._drop(r)
-            raise
-
-    def _rough_shelf_props(self, x, y, value, target, sign_type):
-        """вариант 2: то же через свойства: начало выноски BranchX0/Y0 = target, полка ShelfX/Y."""
-        r = None
-        try:
-            r, rp = self._new_rough(value, sign_type)
-            self._shelf_right(rp)
+            rp.ShelfDirection = 1
             r.BranchX0, r.BranchY0 = target
-            if not (_put(r, "ShelfX", x) and _put(r, "ShelfY", y)):
-                rp.LeaderLength = math.hypot(x - target[0], y - target[1])
-                rp.LeaderAngle = math.degrees(math.atan2(y - target[1], x - target[0])) % 360.0
+            rp.LeaderLength = math.hypot(x - target[0], y - target[1])
+            rp.LeaderAngle = math.degrees(math.atan2(y - target[1], x - target[0])) % 360.0
             r.Update()
             self._rough_check(r, x, y, target)
             return True
@@ -439,9 +415,7 @@ class Tools(object):
         if leader_to is None:
             ways = [lambda: self._rough_plain(x, y, value, ang, sign_type)]
         else:
-            ways = [lambda: self._rough_shelf_branch(x, y, value, leader_to, sign_type, False),
-                    lambda: self._rough_shelf_branch(x, y, value, leader_to, sign_type, True),
-                    lambda: self._rough_shelf_props(x, y, value, leader_to, sign_type)]
+            ways = [lambda: self._rough_leader(x, y, value, leader_to, sign_type)]
         for way in ways:
             try:
                 return way()
