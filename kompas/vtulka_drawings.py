@@ -573,9 +573,9 @@ def section_view(d2, T=None):
     # ---- справа от торца L (внутри расточки) ----
     put_tol(T, d2, O.SIGN_RUNOUT, ["0,03", "Б"], 24.0, 24.0, (12.0, RB), O.TP_LEFT_CENTER)
     put_rough(T, d2, 24.0, 12.0, "Ra 2,5", leader_to=(BT, 26.0))            # дно (внутренний торец)
-    put_tol(T, d2, O.SIGN_RUNOUT, ["0,02"], 24.0, -10.0, (BT, -5.0), O.TP_LEFT_CENTER)
+    put_tol(T, d2, O.SIGN_RUNOUT, ["0,02"], 24.0, -12.0, (BT, -7.0), O.TP_LEFT_CENTER)
     # R1-0,3 — радиальный размер с нижним отклонением (вкладка «Размеры»), дно — расточка
-    put_radial(T, d2, (BT + 1.0, -(RB - 1.0)), 1.0, 225.0, low="-0,3", shelf=(22.0, -18.0))
+    put_radial(T, d2, (BT + 1.0, -(RB - 1.0)), 1.0, 225.0, low="-0,3", shelf=(22.0, -24.0))
     # ---- снизу: фаска Ø72, цементация, R1 фланца, поверхность А ----
     put_chamfer(T, d2, (L - G.CH, -RB), (L, -(RB + G.CH)), (26.0, -47.0))           # фаска на Ø72
     put_leader(T, d2, 14.0, -(RB - cz), 30.0, -54.0, "Цементовать h0,4...h0,7",
@@ -594,8 +594,8 @@ def section_view(d2, T=None):
         ("Ø65", 0, RL, 0, -RL, -14.0, 0.0, V, {"diam": True}),
         ("Ø78", G.CH, R0, G.CH, -R0, -30.0, 0.0, V, {"diam": True}),
         ("Ø72", L - G.CH, RB, L - G.CH, -RB, 82.0, 0.0, V, {"diam": True, "dev": ("+0,02", "-0,01")}),
-        ("17", BT, 3.0, L, 3.0, 10.0, 3.0, H, {"dev": ("+0,07", None)}),
-        ("2max", 17.0, -30.0, L, -30.0, 18.0, -33.0, H, {"suffix": "max", "text_right": True}),
+        ("17", BT, 3.0, L, 3.0, 10.0, 3.0, H, {"dev": ("+0,07", None), "text_right": True, "shelf_x": L + 3.0}),
+        ("2max", 17.0, -30.0, L, -30.0, 18.0, -33.0, H, {"suffix": "max", "text_right": True, "shelf_x": L + 3.0}),
     ]
 
 

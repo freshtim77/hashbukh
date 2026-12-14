@@ -529,6 +529,15 @@ class Tools(object):
                     pass
             if on_branch:
                 fill_text(self.api7, self._itext(sl, "TextOnBranch"), on_branch)
+            # КОМПАС по умолчанию пишет в знак ссылку «п.1» — в исходном чертеже знаки пустые
+            try:
+                dt = self._itext(sl, "Designation")
+                try:
+                    dt.Clear()
+                except Exception:
+                    dt.Str = ""
+            except Exception:
+                pass
             try:
                 self.api7.IBaseLeader(L).ArrowType = _arrow_type(arrow)
             except Exception:
@@ -538,11 +547,22 @@ class Tools(object):
                     pass
             if not L.Update():
                 raise RuntimeError("Update() = False")
+            if kind == "brand":
+                # знак должен стоять ПО ТУ сторону от точки sx, что просили (right — правее);
+                # в КОМПАС 24 Direction=True поставил треугольник левее — проверяем по габариту и переворачиваем
+                try:
+                    rect = self._view_rect(L)
+                    wrong = rect[2] < sx + 2.0 if right else rect[0] > sx - 2.0
+                    if wrong:
+                        sl.Direction = not bool(sl.Direction)
+                        L.Update()
+                except Exception:
+                    pass
             if not getattr(self, "_sign_diag", False):
                 self._sign_diag = True
                 try:
-                    print("    [диагностика] знак {}: габарит {:.1f},{:.1f}..{:.1f},{:.1f}; свойства {}".format(
-                        what, *(self._view_rect(L) + (sorted(getattr(type(sl), "_prop_map_put_", {}).keys()),))))
+                    print("    [диагностика] знак {}: габарит {:.1f},{:.1f}..{:.1f},{:.1f}; Direction={}".format(
+                        what, *(self._view_rect(L) + (getattr(sl, "Direction", "?"),))))
                 except Exception:
                     pass
             return True
