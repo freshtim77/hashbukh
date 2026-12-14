@@ -18,10 +18,11 @@
   python vtulka_drawings.py main   — только чертёж
   python vtulka_drawings.py iso    — только аксонометрия
 
-старые обозначения оригинала переведены в нынешние:
-  ▽4 -> Rz40, ▽5 -> Rz20, ▽6 -> Ra2,5, ▽7 -> Ra1,25;
-  19C5(-0,28) -> 19-0,28;  11C4(-0,12) -> 11-0,12;  17A3a(+0,07) -> 17+0,07;
-  Ø78C(-0,02) -> Ø78-0,02;  Ø72П(+0,02/-0,01) -> Ø72+0,02/-0,01.
+всё сверено с исходным чертежом преподавателя (диск, «Создание 3D модели типовой детали по рабочему
+чертежу.pdf»): неуказанная шероховатость Rz40 (√); 19-0,14; 11-0,12; 3-0,06; 17+0,07; Ø72+0,02/-0,01;
+Ø78 (база Б); размеры 5 — от расточки Ø72 до дна выемок R38; клеймо «Кзи» (треугольник) и знак
+маркирования (окружность) — инструментами «Обозначения»; место испытания твердости — выноской с точкой;
+R1-0,3 — радиальные размеры с нижним отклонением; фаски 1×45° — линейными размерами.
 """
 
 import math
@@ -60,20 +61,21 @@ AXIS_Z, AXIS_X, AXIS_Y = 95.0, 85.0, 85.0
 
 poly, warn, problems = K.poly, K.warn, K.problems
 H, V = K.H, K.V
+P = "P"                    # размер, параллельный отрезку между точками (ksLinDParallel)
+D96_ANG, D90_ANG = 255.0, 300.0      # направления размерных линий Ø96 и Ø90 (надписи снаружи)
 
 # технические требования: номера пунктов КОМПАС ставит сам (Оформление → Технические требования)
 TT = [
     "Штамповка III группы по ТУ01.1048. КИМ не менее 0,4.",
     "HRCэ 36,5...44,5, кроме мест, указанных особо. Группа контроля 3-2Ц.",
-    "Отклонение размеров необрабатываемых поверхностей по ОСТ1.41187-78 кл.5.",
+    "Отклонение размеров необрабатываемых поверхностей по ОСТ1.41187-78. кл.5.",
     "Покрытие Хим. Фос. унив. гфж.",
     "Контроль магнитопорошковый.",
     "Допускается цементация поверхностей А и В.",
-    "Остальные ТТ по 156.180.000 ТУ.",
     "Паспорт.",
     "*Проверить обработкой.",
 ]
-SPEC_ROUGH = "Rz 20"       # неуказанная шероховатость (▽5 оригинала) + (√)
+SPEC_ROUGH = "Rz 40"       # неуказанная шероховатость «√Rz 40 (√)» — как в исходном чертеже
 
 
 # ---------------------------------------------------------------------------
@@ -122,6 +124,9 @@ def leader(d2, px, py, kx, ky, lines, shelf=None, right=True, h=H_TXT, with_arro
         text(d2, x0, ky - 0.8 - h * i - 0.5 * (i - 1), s, h)
 
 
+arrow_fn = arrow
+
+
 def rough(d2, x, y, s, ang=0.0, h=H_RGH):
     """знак шероховатости: остриё в (x,y) на поверхности/выносной, значение под полкой справа.
     ang — поворот знака (0: знак над линией; 90: слева от вертикальной линии)."""
@@ -139,7 +144,7 @@ def rough(d2, x, y, s, ang=0.0, h=H_RGH):
 
 
 def rough_corner(d2, x, y, main, h=3.5):
-    """общая шероховатость в правом верхнем углу: «√Rz20 (√)»."""
+    """общая шероховатость в правом верхнем углу: «√Rz40 (√)»."""
     k = h / 2.5
     d2.ksLineSeg(x - 1.6 * k, y + 2.8 * k, x, y, 2)
     d2.ksLineSeg(x, y, x + 3.5 * k, y + 6.1 * k, 2)
@@ -300,16 +305,47 @@ def put_base(T, d2, letter, x0, y0, bx, by):
         T.base(letter, x0, y0, bx, by, manual_args=manual)
 
 
-def put_leader(T, d2, px, py, kx, ky, on, under=None, right=True):
-    """линия-выноска инструментом: стрелка в (px, py), полка от (kx, ky); under — строка или список."""
+def put_leader(T, d2, px, py, kx, ky, on, under=None, right=True, arrow=True):
+    """линия-выноска инструментом: стрелка в (px, py), полка от (kx, ky); under — строка или список.
+    arrow=O.LEADER_POINT — вместо стрелки точка (выноска к поверхности внутри контура)."""
     unders = [] if not under else ([under] if isinstance(under, str) else list(under))
 
     def manual():
-        leader(d2, px, py, kx, ky, [on] + unders, right=right, h=HK)
+        leader(d2, px, py, kx, ky, [on] + unders, right=right, h=HK, with_arrow=(arrow is True))
+        if arrow == O.LEADER_POINT:
+            d2.ksCircle(px, py, 0.5, 1)
     if T is None:
         manual()
     else:
-        T.leader(px, py, kx, ky, on, unders or None, right, manual_args=manual)
+        T.leader(px, py, kx, ky, on, unders or None, right, arrow=arrow, manual_args=manual)
+
+
+SIGN_SIZE = 12.0           # знаки клеймения/маркирования, ГОСТ 2.314: 10…15 мм
+
+
+def put_sign(T, d2, kind, pt, at, on_branch=None, arrow=O.LEADER_POINT):
+    """знак клеймения (kind="brand", равносторонний треугольник) или маркирования ("mark", окружность):
+    точка/стрелка в pt на детали, линия-выноска к знаку, который стоит в точке at (справа от неё);
+    on_branch — текст над наклонной ножкой."""
+    def manual():
+        d2.ksLineSeg(pt[0], pt[1], at[0], at[1], 2)
+        if arrow == O.LEADER_POINT:
+            d2.ksCircle(pt[0], pt[1], 0.5, 1)
+        else:
+            arrow_fn(d2, pt[0], pt[1], math.degrees(math.atan2(pt[1] - at[1], pt[0] - at[0])))
+        a = SIGN_SIZE
+        if kind == "brand":
+            poly(d2, [at, (at[0] + a, at[1]), (at[0] + a / 2, at[1] + a * math.sqrt(3) / 2), at], 1)
+        else:
+            d2.ksCircle(at[0] + a / 2, at[1], a / 2, 1)
+        if on_branch:
+            mx, my = (pt[0] + at[0]) / 2, (pt[1] + at[1]) / 2
+            ang = math.degrees(math.atan2(at[1] - pt[1], at[0] - pt[0]))
+            text(d2, mx - tl5(on_branch) / 2, my + 1.0, on_branch, HK, ang)
+    if T is None:
+        manual()
+    else:
+        T.sign_leader(kind, pt[0], pt[1], at[0], at[1], on_branch, True, arrow, manual_args=manual)
 
 
 def put_radial(T, d2, c, r, ang, suffix=None, under=None, text_pos=None, knee=None, right=True,
@@ -395,11 +431,12 @@ def main_view(d2, T=None):
         K.thread_arc(d2, mc[0], mc[1], G.D_M6 / 2)
         put_centre(T, d2, mc[0], mc[1], G.D_M6 / 2, over=2.0)
     # Ø96 — окружность центров (штрихпунктир), с разрывом под надписью Ø90
-    for g1, g2 in ((57.0, 360.0 + 46.0),):
+    for g1, g2 in ((D90_ANG + 7.0, 360.0 + D90_ANG - 4.0),):
         p = [G.pol(G.R_HOLES, g1 + (g2 - g1) * k / 2.0) for k in range(3)]
         d2.ksArcBy3Points(p[0][0], p[0][1], p[1][0], p[1][1], p[2][0], p[2][1], 3)
     # Ø112 — габарит концов ушков, тонкой; с разрывами там, где через неё идут надписи Ø96 и Ø90
-    gaps = sorted(((44.0, 60.0), (293.0, 310.0)))
+    gaps = sorted(((D90_ANG - 6.0, D90_ANG + 10.0), (D96_ANG - 7.0, D96_ANG + 10.0),
+                   (-8.0 + 360.0, 22.0 + 360.0), (165.0, 178.0)))   # и под «Кзи» и надписями R38±5
     a0 = gaps[-1][1] - 360.0
     for g1, g2 in gaps:
         p = [G.pol(G.R_TURN, a0 + (g1 - a0) * k / 2.0) for k in range(3)]
@@ -408,31 +445,8 @@ def main_view(d2, T=None):
     put_axis(T, d2, -62.0, 0.0, 88.0, 0.0)     # до центра правой выемки R38
     put_axis(T, d2, 0.0, -62.0, 0.0, 62.0)
 
-    # ---- зоны клеймения (два раза по 5) ----
-    for x1, x2, ya, yb in ((-36.0, -31.0, 12.0, 38.0), (36.0, 41.0, -1.0, 20.0)):
-        d2.ksLineSeg(x1, ya, x1, yb, 2)
-        d2.ksLineSeg(x2, ya, x2, yb, 2)
-    put_leader(T, d2, 38.5, 14.0, 60.0, 32.0, "Нзи Чзи")
-    put_leader(T, d2, 38.5, 4.0, 64.0, 12.0, "Кзи")
-    tx0 = 64.0 + tl5("Кзи") + 5.0                                # треугольник клейма за полкой
-    poly(d2, [(tx0, 12.0), (tx0 + 7.0, 12.0), (tx0 + 3.5, 18.1)], 1)
-
-    # ---- место испытания твердости (овал внизу) ----
-    pc = (8.0, -41.5)
-    tang = math.degrees(math.atan2(pc[1], pc[0])) + 90
-    ux, uy = math.cos(math.radians(tang)), math.sin(math.radians(tang))
-    hl, rr = 4.0, 1.6
-    a1 = (pc[0] + hl * ux, pc[1] + hl * uy)
-    a2 = (pc[0] - hl * ux, pc[1] - hl * uy)
-    nx, ny = -uy * rr, ux * rr
-    d2.ksLineSeg(a1[0] + nx, a1[1] + ny, a2[0] + nx, a2[1] + ny, 1)
-    d2.ksLineSeg(a1[0] - nx, a1[1] - ny, a2[0] - nx, a2[1] - ny, 1)
-    d2.ksArcBy3Points(a1[0] + nx, a1[1] + ny, a1[0] + rr * ux, a1[1] + rr * uy, a1[0] - nx, a1[1] - ny, 1)
-    d2.ksArcBy3Points(a2[0] - nx, a2[1] - ny, a2[0] - rr * ux, a2[1] - rr * uy, a2[0] + nx, a2[1] + ny, 1)
-    put_leader(T, d2, pc[0] - 3.5, pc[1] - 1.0, -34.0, -82.0, "Место испытания", "твердости", right=False)
-
-    # ---- отверстия, радиусы, диаметры — всё инструментами «Размеры» / «Обозначения» ----
     (h0, m0), (h1, m1), (h2, m2) = G.holes()
+    cl, cr = G.notch_centers()
 
     def on_circle(c, r, a_deg):
         return (c[0] + r * math.cos(math.radians(a_deg)), c[1] + r * math.sin(math.radians(a_deg)))
@@ -440,48 +454,64 @@ def main_view(d2, T=None):
     def ang_to(c, p):
         return math.degrees(math.atan2(p[1] - c[1], p[0] - c[0]))
 
-    # 3 отв. Ø9: выноска на верхнее отверстие, рамка позиционного допуска — сразу под полкой;
-    # шероховатость отверстия — отдельным знаком на своей выноске (левее и ниже)
+    def arc_of(c, r):
+        return [e for e in el if e[0] == "arc" and e[2] == r and e[1] == c][0]
+
+    # ---- клеймо и маркировка (ГОСТ 2.314), как в исходном чертеже ----
+    # «Кзи» — знак клеймения (треугольник): точка на торце фланца между Ø78 и дном правой выемки
+    kzi = (40.0, 8.0)
+    put_sign(T, d2, "brand", kzi, (70.0, 17.0), "Кзи")
+    # знак маркирования (окружность) — выноска со стрелкой на поверхность правой выемки R38
+    put_sign(T, d2, "mark", on_circle(cr, G.NOTCH_R, 200.0), (86.0, -26.0), arrow=O.ARROW)
+
+    # ---- место испытания твердости: точка на торце фланца (выноска с точкой, без лишних контуров) ----
+    put_leader(T, d2, -32.0, -27.5, -40.0, -82.0, "Место испытания", "твердости", right=False,
+               arrow=O.LEADER_POINT)
+
+    # ---- отверстия, радиусы, диаметры — всё инструментами «Размеры» / «Обозначения» ----
+    # 3 отв. Ø9: выноска на верхнее отверстие, рамка позиционного допуска — сразу под полкой
     p9 = on_circle(h0, G.D_HOLE / 2, 115.0)
     k9 = (-16.0, 84.0)
     put_leader(T, d2, p9[0], p9[1], k9[0], k9[1], "3 отв. Ø9", right=False)
     put_tol(T, d2, O.SIGN_POSITION, ["0,2"], k9[0] - tl5("3 отв. Ø9") - 2.0, k9[1], anchor="lt")
-    put_rough(T, d2, -72.0, 60.0, "Rz 40", leader_to=on_circle(h0, G.D_HOLE / 2, 160.0))
 
-    # M6-5H6H 3 отв. — верхнее ушко (справа от Ø9)
-    p6 = on_circle(m0, G.D_M6 / 2, 45.0)
-    put_leader(T, d2, p6[0], p6[1], 22.0, 86.0, "M6-5H6H", "3 отв.")
-
-    # R15 4 места — правый переход верхнего ушка, надпись на полке справа
+    # R7 — верхнее ушко (вокруг M6), R15 4 места — правый переход верхнего ушка
+    put_radial(T, d2, m0, G.EAR_M6, ang_to(m0, element_mid(arc_of(m0, G.EAR_M6))), shelf=(24.0, 80.0))
     put_radial(T, d2, el[1][1], G.FIL, ang_to(el[1][1], element_mid(el[1])), under="4 места",
-               shelf=(50.0, 72.0))
-    # R8 и R7 — нижнее правое ушко (надпись за дугой, снаружи детали)
-    e_h2 = [e for e in el if e[0] == "arc" and e[2] == G.EAR_9 and e[1] == h2][0]
-    e_m2 = [e for e in el if e[0] == "arc" and e[2] == G.EAR_M6 and e[1] == m2][0]
-    put_radial(T, d2, h2, G.EAR_9, ang_to(h2, element_mid(e_h2)), text_pos=1)
-    put_radial(T, d2, m2, G.EAR_M6, ang_to(m2, element_mid(e_m2)), text_pos=1)
+               shelf=(52.0, 66.0))
+    # M6-5H6H 3 отв. — нижнее правое ушко, R8 — там же (надпись за дугой, снаружи детали)
+    p6 = on_circle(m2, G.D_M6 / 2, -45.0)
+    put_leader(T, d2, p6[0], p6[1], 58.0, -64.0, "M6-5H6H", "3 отв.")
+    put_radial(T, d2, h2, G.EAR_9, ang_to(h2, element_mid(arc_of(h2, G.EAR_9))), text_pos=1)
 
-    # R38±5 — от центра (центры отмечены), обе выемки касаются Ø90; шероховатость — на выносках
-    cl, cr = G.notch_centers()
-    for c, a_dim, a_rgh, sign_at in ((cl, -20.0, -32.0, (-104.0, -24.0)),
-                                     (cr, 200.0, 207.0, (78.0, -32.0))):
-        put_centre(T, d2, c[0], c[1], 2.0, over=0.0)
-        put_radial(T, d2, c, G.NOTCH_R, a_dim, suffix="±5")
-        put_rough(T, d2, sign_at[0], sign_at[1], "Rz 40", leader_to=on_circle(c, G.NOTCH_R, a_rgh))
+    # R38±5 — от центров (центры отмечены); шероховатость левой выемки — на выноске
+    put_centre(T, d2, cl[0], cl[1], 2.0, over=0.0)
+    put_centre(T, d2, cr[0], cr[1], 2.0, over=0.0)
+    put_radial(T, d2, cl, G.NOTCH_R, -20.0, suffix="±5")
+    put_radial(T, d2, cr, G.NOTCH_R, 172.0, suffix="±5")
+    put_rough(T, d2, -104.0, -24.0, "Rz 40", leader_to=on_circle(cl, G.NOTCH_R, -32.0))
 
-    # диаметры: Ø112-0,5* (надпись снаружи), Ø96 и Ø90 в рамке (надписи снаружи, чтобы не
-    # лезли друг на друга в центре); Rz40* для Ø112 — на выноске к дуге Ø112 у нижнего левого ушка
+    # диаметры: Ø112-0,5* (надпись снаружи), Ø96 и Ø90 — надписи снаружи, чтобы не лезли друг на
+    # друга в центре; Rz40* для Ø112 — на выноске к дуге Ø112 у нижнего левого ушка
     put_diam(T, d2, G.R_TURN, 35.0, low="-0,5", suffix="*", text_pos=1)
     put_rough(T, d2, -104.0, -50.0, "Rz 40*", leader_to=G.pol(G.R_TURN, 205.0))
-    put_diam(T, d2, G.R_HOLES, 300.0, rect=True, text_pos=1)
-    put_diam(T, d2, G.R_BODY, 50.0, rect=True, text_pos=1)
+    put_diam(T, d2, G.R_HOLES, D96_ANG, text_pos=1)
+    put_diam(T, d2, G.R_BODY, D90_ANG, text_pos=1)
 
-    # обычные размеры: 9 (от оси до M6), 11 (центр левого R38 над осью), зоны 5
+    # обычные размеры: 9 (от оси до M6), 11 (центр левого R38 над осью),
+    # 5 и 5 — от расточки Ø72 до дна выемок R38 (по линии центров), как в исходном чертеже
+    wl0, wl1 = G.notch_bottom(cl, G.R_BORE), G.notch_bottom(cl)
+    u = (cl[0] / G.norm(cl), cl[1] / G.norm(cl))
+    n = (-u[1], u[0])
+    if n[1] < 0:                                                             # нормаль — вверх
+        n = (u[1], -u[0])
+    off = 48.0
+    p3 = ((wl0[0] + wl1[0]) / 2 + off * n[0], (wl0[1] + wl1[1]) / 2 + off * n[1])
     return [
         ("9", h0[0], h0[1], m0[0], m0[1], m0[0] / 2, 66.0, H, {}),
         ("11", cl[0], cl[1], -62.0, 0.0, -94.0, 5.0, V, {}),
-        ("5", -36.0, 38.0, -31.0, 38.0, -33.5, 48.0, H, {}),
-        ("5", 36.0, 20.0, 41.0, 20.0, 38.5, 31.0, H, {}),
+        ("5", G.R_BORE, 0.0, G.notch_bottom(cr)[0], 0.0, (G.R_BORE + G.notch_bottom(cr)[0]) / 2, 46.0, H, {}),
+        ("5 слева", wl0[0], wl0[1], wl1[0], wl1[1], p3[0], p3[1], P, {}),
     ]
 
 
@@ -528,42 +558,42 @@ def section_view(d2, T=None):
     d2.ksLineSeg(BT + cz, -(RB - cz), 17.0, -(RB - cz), 3)
     d2.ksLineSeg(17.0, -(RB - cz), 17.0, RB - cz, 3)
 
-    # раскладка под шрифт 5 мм: всё, что слева от s = 0, — сверху; размеры длины — сверху;
-    # справа от торца L — столбиком: рамка Б, Ra дна, «17», рамка дна, R1-0,3; снизу — веер выносок.
-    # ---- слева сверху: биение Ø78 (рамка А), шероховатость торца фланца ----
-    put_tol(T, d2, O.SIGN_RUNOUT, ["0,02"], -48.0, 42.0, (4.0, R0), O.TP_RIGHT_CENTER)
-    put_rough(T, d2, -60.0, 64.0, "Ra 2,5", leader_to=(s0, 54.5))           # торец фланца
+    # раскладка под шрифт 5 мм, по исходному чертежу (диск, «Создание 3D модели ... .pdf»):
+    # размеры длины — сверху; слева — Ø78 (база Б), Ø65, «В»; справа — Ø72 и рамки биения.
+    # ---- слева сверху: биение Ø78 (стрелка на выносную линию Ø78), Ra 2,5 левого торца (s = 0) ----
+    put_tol(T, d2, O.SIGN_RUNOUT, ["0,02"], -70.0, 40.0, (-24.0, R0), O.TP_RIGHT_CENTER)
+    put_rough(T, d2, -34.0, 50.0, "Ra 2,5", leader_to=(0.0, (RL + R0 - G.CH) / 2))   # торец с донышком
     put_leader(T, d2, 1.0, RL, -6.0, 24.0, "В", right=False)                # отверстие Ø65 — поверхность В
-    # ---- слева снизу: база Б на размере Ø78, фаски и скругление со стороны донышка ----
+    # ---- слева снизу: база Б на размере Ø78, фаска на Ø78 — линейным размером «1×45°» ----
     put_base(T, d2, "Б", -30.0, -R0, -30.0, -R0 - 11.0)
-    # фаски и скругления — инструментами «Размеры»: фаска — линейным размером «1×45°»,
-    # R1 и R1-0,3 — радиальными размерами (отклонение -0,3 — нижнее отклонение размера, ГОСТ 2.307)
-    put_chamfer(T, d2, (0.0, -(R0 - G.CH)), (G.CH, -R0), (-6.0, -48.0), right=False)   # фаска на Ø78
+    put_chamfer(T, d2, (0.0, -(R0 - G.CH)), (G.CH, -R0), (-6.0, -48.0), right=False)
     # ---- справа сверху: шероховатость Ø78 и Ø72 ----
     put_rough(T, d2, 24.0, 50.0, "Ra 1,25", leader_to=(15.0, R0))           # Ø78
     put_rough(T, d2, 64.0, 46.0, "Ra 1,25", leader_to=(14.0, RB))           # Ø72 (расточка)
-    put_leader(T, d2, s1, 54.5, 21.0, 64.0, "А")                              # поверхность А — торец ушка
     # ---- справа от торца L (внутри расточки) ----
     put_tol(T, d2, O.SIGN_RUNOUT, ["0,03", "Б"], 24.0, 24.0, (12.0, RB), O.TP_LEFT_CENTER)
     put_rough(T, d2, 24.0, 12.0, "Ra 2,5", leader_to=(BT, 26.0))            # дно (внутренний торец)
     put_tol(T, d2, O.SIGN_RUNOUT, ["0,02"], 24.0, -10.0, (BT, -5.0), O.TP_LEFT_CENTER)
-    put_radial(T, d2, (BT + 1.0, -(RB - 1.0)), 1.0, 225.0, low="-0,3", shelf=(22.0, -18.0))  # дно — расточка
-    # ---- снизу справа: веер выносок без пересечений ----
-    # (все надписи ниже выносной линии Ø78 справа, она идёт по r = -39)
+    # R1-0,3 — радиальный размер с нижним отклонением (вкладка «Размеры»), дно — расточка
+    put_radial(T, d2, (BT + 1.0, -(RB - 1.0)), 1.0, 225.0, low="-0,3", shelf=(22.0, -18.0))
+    # ---- снизу: фаска Ø72, цементация, R1 фланца, поверхность А ----
     put_chamfer(T, d2, (L - G.CH, -RB), (L, -(RB + G.CH)), (26.0, -47.0))           # фаска на Ø72
-    put_leader(T, d2, 14.0, -(RB - cz), 30.0, -54.0, "Цементировать h0,4...0,7",
-               ["после шлифовки h0,2 min,", "HRCэ≥55"])
-    put_radial(T, d2, (s1 + 1.0, -(R0 + 1.0)), 1.0, 135.0, shelf=(22.0, -60.0))              # фланец s1
-    put_radial(T, d2, (s0 - 1.0, -(R0 + 1.0)), 1.0, 45.0, low="-0,3", shelf=(18.0, -74.0))  # фланец s0
+    put_leader(T, d2, 14.0, -(RB - cz), 30.0, -54.0, "Цементовать h0,4...h0,7",
+               ["после шлифовки h0,2min,", "HRCэ≥55"], arrow=O.LEADER_POINT)
+    put_radial(T, d2, (s1 + 1.0, -(R0 + 1.0)), 1.0, 135.0, shelf=(22.0, -62.0))              # фланец s1
+    put_radial(T, d2, (s0 - 1.0, -(R0 + 1.0)), 1.0, 45.0, low="-0,3", shelf=(-4.0, -64.0),
+               right=False)                                                                  # фланец s0
+    # поверхность А — наружная поверхность фланца Ø90 (торец нижнего выступа на разрезе)
+    put_leader(T, d2, (s0 + s1) / 2 + 0.7, -G.R_BODY, 15.0, -74.0, "А")
 
     return [
-        ("3", s0, R_EAR, s1, R_EAR, (s0 + s1) / 2, 62.0, H, {}),
+        ("3", s0, R_EAR, s1, R_EAR, (s0 + s1) / 2, 62.0, H,
+         {"dev": (None, "-0,06"), "text_right": True, "shelf_x": L + 3.0}),      # надпись за торцом, как в исходнике
         ("11", s0, R_EAR, L, R0, 13.5, 70.0, H, {"dev": (None, "-0,12")}),
-        ("19", 0, R0 - G.CH, L, R0, 9.5, 78.0, H, {"dev": (None, "-0,28")}),
+        ("19", 0, R0 - G.CH, L, R0, 9.5, 78.0, H, {"dev": (None, "-0,14")}),
         ("Ø65", 0, RL, 0, -RL, -14.0, 0.0, V, {"diam": True}),
-        ("Ø78", G.CH, R0, G.CH, -R0, -30.0, 0.0, V, {"diam": True, "dev": (None, "-0,02")}),
+        ("Ø78", G.CH, R0, G.CH, -R0, -30.0, 0.0, V, {"diam": True}),
         ("Ø72", L - G.CH, RB, L - G.CH, -RB, 82.0, 0.0, V, {"diam": True, "dev": ("+0,02", "-0,01")}),
-        ("Ø78 справа", L, R0, L, -R0, 96.0, 0.0, V, {"diam": True}),          # как в оригинале: второй Ø78
         ("17", BT, 3.0, L, 3.0, 10.0, 3.0, H, {"dev": ("+0,07", None)}),
         ("2max", 17.0, -30.0, L, -30.0, 18.0, -33.0, H, {"suffix": "max", "text_right": True}),
     ]
@@ -572,14 +602,15 @@ def section_view(d2, T=None):
 # ---------------------------------------------------------------------------
 def put_dims(api7, c, view, dims):
     sc = api7.ISymbols2DContainer(view)
-    HOR = K.const(c, ["ksLinDHorizontal"], 0)
-    VER = K.const(c, ["ksLinDVertical"], 1)
+    HOR = K.const(c, ["ksLinDHorizontal"], 1)
+    VER = K.const(c, ["ksLinDVertical"], 2)
+    PAR = K.const(c, ["ksLinDParallel"], 0)
     DIAM = K.const(c, ["ksDimSDiameter", "ksDimSDiametr", "ksDimDiameter"], 1)
     for name, x1, y1, x2, y2, x3, y3, orient, opt in dims:
         try:
             d = sc.LineDimensions.Add()
             d.X1, d.Y1, d.X2, d.Y2, d.X3, d.Y3 = x1, y1, x2, y2, x3, y3
-            d.Orientation = HOR if orient == H else VER
+            d.Orientation = {H: HOR, V: VER, P: PAR}[orient]
             t = api7.IDimensionText(d)
             if opt.get("diam"):
                 t.Sign = DIAM
@@ -597,13 +628,16 @@ def put_dims(api7, c, view, dims):
                     t.Suffix.Str = " " + "/".join(s for s in (hi, lo) if s)
                     warn("отклонения у размера {} записаны просто текстом (поправь вид руками)".format(name))
             if opt.get("text_right"):
-                # маленький размер (2 мм): текст на полку справа, чтобы не лёг на линии детали
+                # маленький размер (2 и 3 мм): текст на полку справа, чтобы не лёг на линии детали
                 try:
                     if "ShelfX" in getattr(type(d), "_prop_map_put_", {}):
                         dp = api7.IDimensionParams(d)
                         dp.TextType = 2              # ksDTPOnShelf
                         dp.ShelfDirection = 1
-                        d.ShelfX, d.ShelfY = max(x1, x2) + 6.0, y3 + 5.0
+                        if opt.get("shelf_x") is not None:
+                            d.ShelfX, d.ShelfY = opt["shelf_x"], y3
+                        else:
+                            d.ShelfX, d.ShelfY = max(x1, x2) + 6.0, y3 + 5.0
                 except Exception:
                     pass
             d.Update()

@@ -80,7 +80,15 @@ def fill_text(api7, itext, lines, height=None):
 
 # ksTablePointEnum — точка рамки, от которой идёт ответвление
 TP_LEFT_BOTTOM, TP_LEFT_CENTER, TP_UP_CENTER, TP_RIGHT_CENTER, TP_BOTTOM_CENTER = 1, 2, 4, 6, 8
-ARROW = 2                  # ksArrowEnum: ksArrow — обычная стрелка
+ARROW = 2                  # ksArrowEnum: ksLeaderArrow — обычная стрелка
+LEADER_POINT = 1           # ksArrowEnum: ksLeaderPoint — точка на конце линии-выноски
+BRAND_LEADER, MARK_LEADER = 22, 23    # ksDrBrandLeader / ksDrMarkerLeader (ILeaders.Add)
+
+
+def _arrow_type(arrow):
+    if isinstance(arrow, bool):
+        return ARROW if arrow else 0
+    return int(arrow)
 
 
 def _put(obj, name, value):
@@ -451,7 +459,8 @@ class Tools(object):
 
     def leader(self, px, py, kx, ky, on, under=None, right=True, arrow=True, manual_args=None, quiet=False):
         """выноска: стрелка в (px, py), начало полки в (kx, ky), полка вправо/влево,
-        on — текст над полкой, under — под полкой."""
+        on — текст над полкой, under — под полкой. arrow: True — стрелка, False — без стрелки,
+        LEADER_POINT — точка (выноска, которая заканчивается на поверхности внутри контура)."""
         L = None
         try:
             L = self.sc.Leaders.Add(getattr(self.c, "ksDrLeader", 20))
@@ -467,7 +476,7 @@ class Tools(object):
             if under:
                 fill_text(self.api7, self._leader_text(ld, "TextUnderShelf"), under)
             try:
-                L.ArrowType = ARROW if arrow else 0
+                L.ArrowType = _arrow_type(arrow)
             except Exception:
                 pass
             if not L.Update():
@@ -481,6 +490,66 @@ class Tools(object):
                     L.Delete()
                 except Exception:
                     pass
+            if manual_args is not None:
+                manual_args()
+            return False
+
+    # ---------- знаки клеймения и маркирования (Обозначения → Обозначение клеймения / маркирования) ----------
+    def _itext(self, obj, name):
+        for get in (lambda: getattr(obj, name), lambda: getattr(obj, "Get" + name)()):
+            try:
+                t = get()
+                if t is not None:
+                    return self.api7.IText(t)
+            except Exception:
+                continue
+        raise RuntimeError("нет доступа к тексту {}".format(name))
+
+    def sign_leader(self, kind, px, py, sx, sy, on_branch=None, right=True, arrow=LEADER_POINT,
+                    manual_args=None):
+        """знак клеймения (kind="brand", треугольник) или маркирования (kind="mark", окружность) по
+        ГОСТ 2.314: точка/стрелка в (px, py) на детали, линия-выноска к знаку, знак — у точки (sx, sy).
+        on_branch — текст над наклонной ножкой (например «Кзи»)."""
+        L = None
+        what = "клеймения" if kind == "brand" else "маркирования"
+        try:
+            if kind == "brand":
+                typ = getattr(self.c, "ksDrBrandLeader", BRAND_LEADER)
+            else:
+                typ = getattr(self.c, "ksDrMarkerLeader", getattr(self.c, "ksDrMarkLeader", MARK_LEADER))
+            L = self.sc.Leaders.Add(typ)
+            sl = self.api7.IBrandLeader(L) if kind == "brand" else self.api7.IMarkLeader(L)
+            br = self.api7.IBranchs(L)
+            br.X0, br.Y0 = sx, sy
+            self._add_branch(br, px, py)
+            if kind == "brand":
+                try:
+                    sl.Direction = bool(right)
+                except Exception:
+                    pass
+            if on_branch:
+                fill_text(self.api7, self._itext(sl, "TextOnBranch"), on_branch)
+            try:
+                self.api7.IBaseLeader(L).ArrowType = _arrow_type(arrow)
+            except Exception:
+                try:
+                    L.ArrowType = _arrow_type(arrow)
+                except Exception:
+                    pass
+            if not L.Update():
+                raise RuntimeError("Update() = False")
+            if not getattr(self, "_sign_diag", False):
+                self._sign_diag = True
+                try:
+                    print("    [диагностика] знак {}: габарит {:.1f},{:.1f}..{:.1f},{:.1f}; свойства {}".format(
+                        what, *(self._view_rect(L) + (sorted(getattr(type(sl), "_prop_map_put_", {}).keys()),))))
+                except Exception:
+                    pass
+            return True
+        except Exception:
+            self.warn("знак {} через инструмент не вышел ({}) — нарисован линиями; поставь его руками: "
+                      "Обозначения → Обозначение {}".format(what, _last(), what))
+            self._drop(L)
             if manual_args is not None:
                 manual_args()
             return False
@@ -595,7 +664,7 @@ class Tools(object):
             d.X1, d.Y1 = p1
             d.X2, d.Y2 = p2
             d.X3, d.Y3 = (p1[0] + p2[0]) / 2.0, shelf[1]
-            d.Orientation = getattr(self.c, "ksLinDHorizontal", 0)
+            d.Orientation = getattr(self.c, "ksLinDHorizontal", 1)
             t = self.api7.IDimensionText(d)
             fill_text(self.api7, t.Suffix, "×45°")
             dp = self.api7.IDimensionParams(d)
