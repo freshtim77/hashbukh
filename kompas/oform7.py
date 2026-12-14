@@ -551,14 +551,14 @@ class Tools(object):
             t.Rectangle = True
 
     def radial(self, xc, yc, r, ang, suffix=None, under=None, text_pos=None, manual_args=None,
-               shelf=None, shelf_right=True):
+               shelf=None, shelf_right=True, low=None, high=None):
         """радиус: центр (xc, yc), стрелка на дуге в направлении ang (°) от центра.
         shelf=(x, y) — надпись на полке, полка начинается в этой точке."""
         d = None
         try:
             d = self.sc.RadialDimensions.Add()
             d.Xc, d.Yc, d.Radius, d.Angle = xc, yc, r, ang
-            self._dim_text(d, suffix=suffix, under=under)
+            self._dim_text(d, suffix=suffix, under=under, low=low, high=high)
             if shelf is not None:
                 try:
                     dp = self.api7.IDimensionParams(d)
@@ -582,6 +582,47 @@ class Tools(object):
                     d.Delete()
                 except Exception:
                     pass
+            if manual_args is not None:
+                manual_args()
+            return False
+
+    def chamfer(self, p1, p2, shelf, right=True, manual_args=None):
+        """размер фаски 45° инструментом «Линейный размер» (вкладка «Размеры»): мерится катет фаски
+        между p1 и p2 (по горизонтали), к значению — «×45°», надпись на полке от точки shelf."""
+        d = None
+        try:
+            d = self.sc.LineDimensions.Add()
+            d.X1, d.Y1 = p1
+            d.X2, d.Y2 = p2
+            d.X3, d.Y3 = (p1[0] + p2[0]) / 2.0, shelf[1]
+            d.Orientation = getattr(self.c, "ksLinDHorizontal", 0)
+            t = self.api7.IDimensionText(d)
+            fill_text(self.api7, t.Suffix, "×45°")
+            dp = self.api7.IDimensionParams(d)
+            pm = getattr(type(d), "_prop_map_put_", {})
+            on_shelf = False
+            if "ShelfX" in pm:
+                try:
+                    dp.TextType = 2                  # ksDTPOnShelf — надпись на полке
+                    dp.ShelfDirection = 1 if right else -1
+                    d.ShelfX, d.ShelfY = shelf
+                    on_shelf = True
+                except Exception:
+                    pass
+            if not getattr(self, "_chamfer_diag", False):
+                self._chamfer_diag = True
+                print("    [диагностика] ILineDimension:", sorted(pm.keys()))
+                print("    [диагностика] IDimensionParams:",
+                      sorted(getattr(type(dp), "_prop_map_put_", {}).keys()))
+            if not d.Update():
+                raise RuntimeError("Update() = False")
+            if not on_shelf:
+                self.warn("фаска 1×45° поставлена линейным размером, но без полки — если надпись легла "
+                          "неудачно, перетащи её мышкой (и пришли мне строки [диагностика])")
+            return True
+        except Exception:
+            self.warn("размер фаски через инструмент не вышел ({}) — поставлен выноской".format(_last()))
+            self._drop(d)
             if manual_args is not None:
                 manual_args()
             return False

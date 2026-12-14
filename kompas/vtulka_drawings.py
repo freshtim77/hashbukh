@@ -313,19 +313,29 @@ def put_leader(T, d2, px, py, kx, ky, on, under=None, right=True):
 
 
 def put_radial(T, d2, c, r, ang, suffix=None, under=None, text_pos=None, knee=None, right=True,
-               shelf=None):
+               shelf=None, low=None):
     """радиальный размер инструментом; запасной вариант — выноска на дугу с полкой."""
     pt = (c[0] + r * math.cos(math.radians(ang)), c[1] + r * math.sin(math.radians(ang)))
 
     def manual():
-        lab = "R{:g}{}".format(r, suffix or "")
+        lab = "R{:g}{}{}".format(r, low or "", suffix or "")
         kx, ky = shelf or knee or (pt[0] + 10.0, pt[1] + 10.0)
         leader(d2, pt[0], pt[1], kx, ky, [lab] + ([under] if under else []), right=right, h=HK)
     if T is None:
         manual()
     else:
         T.radial(c[0], c[1], r, ang, suffix=suffix, under=under, text_pos=text_pos, manual_args=manual,
-                 shelf=shelf, shelf_right=right)
+                 shelf=shelf, shelf_right=right, low=low)
+
+
+def put_chamfer(T, d2, p1, p2, shelf, right=True):
+    """фаска 45°: линейный размер катета с «×45°» на полке (вкладка «Размеры»)."""
+    def manual():
+        leader(d2, p2[0], p2[1], shelf[0], shelf[1], ["1×45°"], right=right, h=HK)
+    if T is None:
+        manual()
+    else:
+        T.chamfer(p1, p2, shelf, right, manual_args=manual)
 
 
 def put_diam(T, d2, r, ang, low=None, suffix=None, rect=False, text_pos=None):
@@ -526,8 +536,9 @@ def section_view(d2, T=None):
     put_leader(T, d2, 1.0, RL, -6.0, 24.0, "В", right=False)                # отверстие Ø65 — поверхность В
     # ---- слева снизу: база Б на размере Ø78, фаски и скругление со стороны донышка ----
     put_base(T, d2, "Б", -30.0, -R0, -30.0, -R0 - 11.0)
-    put_leader(T, d2, 0.5, -(R0 - 0.5), -6.0, -48.0, "1×45°", right=False)  # фаска на Ø78
-    put_leader(T, d2, s0 - 0.3, -(R0 + 0.3), -2.0, -60.0, "R1-0,3", right=False)
+    # фаски и скругления — инструментами «Размеры»: фаска — линейным размером «1×45°»,
+    # R1 и R1-0,3 — радиальными размерами (отклонение -0,3 — нижнее отклонение размера, ГОСТ 2.307)
+    put_chamfer(T, d2, (0.0, -(R0 - G.CH)), (G.CH, -R0), (-6.0, -48.0), right=False)   # фаска на Ø78
     # ---- справа сверху: шероховатость Ø78 и Ø72 ----
     put_rough(T, d2, 24.0, 50.0, "Ra 1,25", leader_to=(15.0, R0))           # Ø78
     put_rough(T, d2, 64.0, 46.0, "Ra 1,25", leader_to=(14.0, RB))           # Ø72 (расточка)
@@ -536,13 +547,14 @@ def section_view(d2, T=None):
     put_tol(T, d2, O.SIGN_RUNOUT, ["0,03", "Б"], 24.0, 24.0, (12.0, RB), O.TP_LEFT_CENTER)
     put_rough(T, d2, 24.0, 12.0, "Ra 2,5", leader_to=(BT, 26.0))            # дно (внутренний торец)
     put_tol(T, d2, O.SIGN_RUNOUT, ["0,02"], 24.0, -10.0, (BT, -5.0), O.TP_LEFT_CENTER)
-    put_leader(T, d2, BT + 0.3, -(RB - 0.3), 22.0, -18.0, "R1-0,3")         # R ≤ 1 — на полке (ГОСТ 2.307)
+    put_radial(T, d2, (BT + 1.0, -(RB - 1.0)), 1.0, 225.0, low="-0,3", shelf=(22.0, -18.0))  # дно — расточка
     # ---- снизу справа: веер выносок без пересечений ----
     # (все надписи ниже выносной линии Ø78 справа, она идёт по r = -39)
-    put_leader(T, d2, L - 0.5, -(RB + 0.5), 26.0, -47.0, "1×45°")             # фаска на Ø72
+    put_chamfer(T, d2, (L - G.CH, -RB), (L, -(RB + G.CH)), (26.0, -47.0))           # фаска на Ø72
     put_leader(T, d2, 14.0, -(RB - cz), 30.0, -54.0, "Цементировать h0,4...0,7",
                ["после шлифовки h0,2 min,", "HRCэ≥55"])
-    put_leader(T, d2, s1 + 0.3, -(R0 + 0.3), 22.0, -60.0, "R1")
+    put_radial(T, d2, (s1 + 1.0, -(R0 + 1.0)), 1.0, 135.0, shelf=(22.0, -60.0))              # фланец s1
+    put_radial(T, d2, (s0 - 1.0, -(R0 + 1.0)), 1.0, 45.0, low="-0,3", shelf=(18.0, -74.0))  # фланец s0
 
     return [
         ("3", s0, R_EAR, s1, R_EAR, (s0 + s1) / 2, 62.0, H, {}),
