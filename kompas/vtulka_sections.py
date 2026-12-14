@@ -59,7 +59,7 @@ def prepare_view(doc, c, c3):
     # прячем плоскости, оси, эскизы, начало координат
     for prop in ("hideAllPlanes", "hideAllAxis", "hideAllSketches", "hideAllPlaces",
                  "hideAllSurfaces", "hideAllControlPoints", "hideAllDimensions",
-                 "hideAllDesignations"):
+                 "hideAllDesignations", "hideAllThreads"):
         try:
             setattr(doc, prop, True)
         except Exception:
