@@ -142,10 +142,24 @@ def connect():
     return kompas, app, api7, c, c3
 
 
+WRAP_SUFFIX = " - для СБ"
+
+
+def original_of(p):
+    """если указали служебную «… - для СБ.a3d» — берём исходную сборку."""
+    base = os.path.splitext(p)[0]
+    while base.endswith(WRAP_SUFFIX):
+        base = base[:-len(WRAP_SUFFIX)]
+    orig = base + ".a3d"
+    return orig if os.path.exists(orig) else p
+
+
 def find_assembly():
     if len(sys.argv) > 1 and sys.argv[1].lower().endswith(".a3d"):
-        return os.path.abspath(sys.argv[1])
-    found = sorted(glob.glob(os.path.join(HERE, "*.a3d")), key=lambda p: ("борк" not in p.lower(), p))
+        return original_of(os.path.abspath(sys.argv[1]))
+    found = [p for p in glob.glob(os.path.join(HERE, "*.a3d"))
+             if not os.path.splitext(p)[0].endswith(WRAP_SUFFIX)]       # свою служебную не брать
+    found = sorted(found, key=lambda p: ("борк" not in p.lower(), p))
     if found:
         return found[0]
     p = input("не нашёл .a3d рядом со скриптом. вставь полный путь к сборке и нажми Enter: ").strip('" ')
@@ -351,7 +365,7 @@ def build_wrapper(kompas, path, d, U, n):
     """новая сборка «… - для СБ.a3d»: в неё вставлена твоя сборка, повёрнутая так, чтобы
     линия стоек шла по X, а вверх — по Y. тогда все виды — стандартные «спереди/сверху/слева»
     без поворотов. исходную сборку скрипт не трогает."""
-    out = os.path.splitext(path)[0] + " - для СБ.a3d"
+    out = os.path.splitext(path)[0] + WRAP_SUFFIX + ".a3d"
     w = kompas.Document3D()
     if not w.Create(False, False):
         raise RuntimeError("Create сборки = False")
