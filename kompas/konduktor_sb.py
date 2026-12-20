@@ -215,15 +215,34 @@ def read_assembly(kompas, c3, path):
         except Exception:
             warn("габарит компонента {} {}".format(name, fname))
             continue
-        box = raw
+        var = {"raw": raw}
         try:
             o, ax = placement(p)
-            tb = transform_box(raw, o, ax)
-            if outside(tb, tbox) <= outside(raw, tbox) + 1e-6:
-                box = tb
+            var["tr"] = transform_box(raw, o, ax)
+            axt = [tuple(ax[j][i] for j in range(3)) for i in range(3)]
+            var["trT"] = transform_box(raw, o, axt)
         except Exception:
             pass
-        comps.append({"file": fname, "name": name, "box": box})
+        comps.append({"file": fname, "name": name, "var": var})
+    # габарит детали КОМПАС может отдавать в её собственных координатах или уже в координатах
+    # сборки — берём тот вариант, у которого объединение всех деталей = габарит всей сборки
+    best, best_err = "raw", None
+    for key in ("raw", "tr", "trT"):
+        if not all(key in x["var"] for x in comps):
+            continue
+        boxes = [x["var"][key] for x in comps]
+        u = (tuple(min(b[0][i] for b in boxes) for i in range(3)),
+             tuple(max(b[1][i] for b in boxes) for i in range(3)))
+        err = sum(abs(u[0][i] - tbox[0][i]) + abs(u[1][i] - tbox[1][i]) for i in range(3))
+        print("    [диагностика] габариты «{}»: расхождение со сборкой {:.1f} мм".format(key, err))
+        if best_err is None or err < best_err - 1e-6:
+            best, best_err = key, err
+    print("    [диагностика] беру «{}»".format(best))
+    if best_err is not None and best_err > 5:
+        warn("габариты деталей не сошлись со сборкой (расхождение {:.1f} мм) — ориентация видов "
+             "может быть не та, скинь вывод".format(best_err))
+    for x in comps:
+        x["box"] = x["var"][best]
     return adoc, tbox, comps
 
 
@@ -307,10 +326,26 @@ def new_drawing_a3(app, api7, c):
     return doc, doc2d7
 
 
-def overlay_view(api7, c, doc2d7, x, y, scale, name):
+def overlay_view(kompas, api7, c, doc2d7, x, y, scale, name):
     """пустой неповёрнутый вид с тем же началом и масштабом — для позиций и размеров,
     если ассоциативный вид пришлось повернуть (в повёрнутом виде текст лёг бы боком)."""
-    v = doc2d7.ViewsAndLayersManager.Views.Add(K.const(c, ["vt_Normal"], 1))
+    v = None
+    try:
+        v = doc2d7.ViewsAndLayersManager.Views.Add(K.const(c, ["vt_Normal"], 1))
+    except Exception:
+        pass
+    if v is None:
+        vp = kompas.GetParamStruct(c.ko_ViewParam)
+        vp.Init()
+        vp.x, vp.y = x, y
+        vp.scale_ = scale
+        vp.angle = 0
+        vp.name = name
+        num = kompas.ActiveDocument2D().ksCreateSheetView(vp, 0)
+        v = find_view7(doc2d7, number=num, name=name)
+        if v is None:
+            raise RuntimeError("ksCreateSheetView = {}".format(num))
+        return v
     v.X, v.Y = x, y
     v.Scale = scale
     v.Angle = 0
@@ -319,8 +354,51 @@ def overlay_view(api7, c, doc2d7, x, y, scale, name):
     return v
 
 
-def add_view(api7, c, doc2d7, path, proj, ang, x, y, scale, name):
+def find_view7(doc2d7, number=None, name=None):
+    views = doc2d7.ViewsAndLayersManager.Views
+    for i in range(views.Count):
+        v = views.View(i)
+        try:
+            if (number is not None and v.Number == number) or (name is not None and v.Name == name):
+                return v
+        except Exception:
+            pass
+    return None
+
+
+def add_view(kompas, api7, c, doc2d7, path, proj, ang, x, y, scale, name):
+    try:
+        return add_view7(api7, c, doc2d7, path, proj, ang, x, y, scale, name)
+    except Exception:
+        err7 = last()
+    # как в аксонометрии корпуса: через API5 (ksCreateSheetArbitraryView)
+    d2 = kompas.ActiveDocument2D()
+    ap = kompas.GetParamStruct(c.ko_AssociationViewParam)
+    ap.Init()
+    ap.fileName = path
+    ap.projectionName = proj
+    ap.hiddenLinesShow = False
+    ap.tangentEdgesShow = True
+    vp = ap.GetViewParam()
+    vp.Init()
+    vp.x, vp.y = x, y
+    vp.scale_ = scale
+    vp.angle = ang
+    vp.name = name
+    num = d2.ksCreateSheetArbitraryView(ap, 0)
+    if not num:
+        raise RuntimeError("API7: {}; API5: ksCreateSheetArbitraryView = {}".format(err7, num))
+    v = find_view7(doc2d7, number=num, name=name)
+    if v is None:
+        raise RuntimeError("вид создан (№{}), но не нашёл его через API7".format(num))
+    print("    вид «{}» создан через API5 (№{})".format(name, num))
+    return v
+
+
+def add_view7(api7, c, doc2d7, path, proj, ang, x, y, scale, name):
     v = doc2d7.ViewsAndLayersManager.Views.Add(K.const(c, ["vt_Arbitrary"], 2))
+    if v is None:
+        raise RuntimeError("Views.Add вернул пусто")
     av = api7.IAssociationView(v)
     av.SourceFileName = path
     av.ProjectionName = proj
@@ -604,12 +682,12 @@ def make(kompas, app, api7, c, c3, path):
     for key, proj, ang, Rf, Uf, name in spec:
         try:
             x, y = lay[key]
-            v = add_view(api7, c, doc2d7, path, proj, ang, x, y, s, name)
+            v = add_view(kompas, api7, c, doc2d7, path, proj, ang, x, y, s, name)
             R0, U0 = ORIENT[proj]
             info = {"v": v, "R0": R0, "U0": U0, "R": Rf, "U": Uf, "ann": v}
             if ang:
                 try:
-                    info["ann"] = overlay_view(api7, c, doc2d7, x, y, s, name + " — обозначения")
+                    info["ann"] = overlay_view(kompas, api7, c, doc2d7, x, y, s, name + " — обозначения")
                 except Exception:
                     warn("вспомогательный вид для обозначений «{}» ({})".format(name, last()))
             views[key] = info
