@@ -224,25 +224,15 @@ def read_assembly(kompas, c3, path):
         except Exception:
             pass
         comps.append({"file": fname, "name": name, "var": var})
-    # габарит детали КОМПАС может отдавать в её собственных координатах или уже в координатах
-    # сборки — берём тот вариант, у которого объединение всех деталей = габарит всей сборки
-    best, best_err = "raw", None
-    for key in ("raw", "tr", "trT"):
-        if not all(key in x["var"] for x in comps):
-            continue
-        boxes = [x["var"][key] for x in comps]
-        u = (tuple(min(b[0][i] for b in boxes) for i in range(3)),
-             tuple(max(b[1][i] for b in boxes) for i in range(3)))
-        err = sum(abs(u[0][i] - tbox[0][i]) + abs(u[1][i] - tbox[1][i]) for i in range(3))
-        print("    [диагностика] габариты «{}»: расхождение со сборкой {:.1f} мм".format(key, err))
-        if best_err is None or err < best_err - 1e-6:
-            best, best_err = key, err
-    print("    [диагностика] беру «{}»".format(best))
-    if best_err is not None and best_err > 5:
-        warn("габариты деталей не сошлись со сборкой (расхождение {:.1f} мм) — ориентация видов "
-             "может быть не та, скинь вывод".format(best_err))
+    # проверено на твоей сборке: габарит компонента КОМПАС отдаёт уже в координатах сборки,
+    # а габарит всей сборки включает её системные плоскости (±25), поэтому общий габарит
+    # считаю объединением деталей
     for x in comps:
-        x["box"] = x["var"][best]
+        x["box"] = x["var"]["raw"]
+    boxes = [x["box"] for x in comps]
+    if boxes:
+        tbox = (tuple(min(b[0][i] for b in boxes) for i in range(3)),
+                tuple(max(b[1][i] for b in boxes) for i in range(3)))
     return adoc, tbox, comps
 
 
@@ -303,6 +293,105 @@ def choose_axes(comps, tbox):
     pts = [centre(x["box"]) for x in studs] + ([centre(vor["box"])] if vor else [])
     t_cut = sum(dot(p, T) for p in pts) / len(pts) if pts else dot(centre(tbox), T)
     return R, U, T, t_cut
+
+
+def vnorm(v):
+    l = math.sqrt(dot(v, v))
+    return tuple(x / l for x in v)
+
+
+def choose_frame(comps, tbox):
+    """вверх — ось воротка; «вправо» — линия, проходящая через обе стойки (в сборке она
+    может стоять под любым углом). возвращает (вверх, вправо, к_нам) в осях сборки."""
+    R, U, T, _ = choose_axes(comps, tbox)
+    by = {}
+    for cpt in comps:
+        by.setdefault(cpt["pos"], []).append(cpt)
+    studs = by.get(4, []) + by.get(5, [])
+    d = R
+    if len(studs) >= 2:
+        c1, c2 = centre(studs[0]["box"]), centre(studs[1]["box"])
+        v = tuple(c2[i] - c1[i] for i in range(3))
+        v = tuple(v[i] - dot(v, U) * U[i] for i in range(3))     # убрать вертикальную часть
+        if math.sqrt(dot(v, v)) > 1e-6:
+            d = vnorm(v)
+            # чтобы «вправо» смотрело примерно туда же, куда ось с бОльшей проекцией (+)
+            if dot(d, R) < 0:
+                d = neg(d)
+    # угол линии стоек в горизонтальной плоскости — подравнять до 0,5° (в модели он ровный)
+    a_axes = [i for i in range(3) if U[i] == 0]
+    e1, e2 = unit(a_axes[0]), unit(a_axes[1])
+    if cross(e1, e2) != tuple(U):
+        e1, e2 = e2, e1
+    ang = math.degrees(math.atan2(dot(d, e2), dot(d, e1)))
+    ang = round(ang * 2) / 2.0
+    ca, sa = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+    d = tuple(ca * e1[i] + sa * e2[i] for i in range(3))
+    n = cross(d, U)
+    print("  линия стоек под углом {:.1f}° к оси {}".format(ang, "XYZ"[e1.index(1)]))
+    return U, d, n, ang
+
+
+def to_wrap(p, d, U, n):
+    """точка сборки → координаты «сборки для СБ» (d → X, вверх → Y, n → Z)."""
+    return (dot(p, d), dot(p, U), dot(p, n))
+
+
+def wrap_box(box, d, U, n):
+    pts = [to_wrap((x, y, z), d, U, n) for x in (box[0][0], box[1][0]) for y in (box[0][1], box[1][1])
+           for z in (box[0][2], box[1][2])]
+    return (tuple(min(q[i] for q in pts) for i in range(3)), tuple(max(q[i] for q in pts) for i in range(3)))
+
+
+def build_wrapper(kompas, path, d, U, n):
+    """новая сборка «… - для СБ.a3d»: в неё вставлена твоя сборка, повёрнутая так, чтобы
+    линия стоек шла по X, а вверх — по Y. тогда все виды — стандартные «спереди/сверху/слева»
+    без поворотов. исходную сборку скрипт не трогает."""
+    out = os.path.splitext(path)[0] + " - для СБ.a3d"
+    w = kompas.Document3D()
+    if not w.Create(False, False):
+        raise RuntimeError("Create сборки = False")
+    top = w.GetPart(-1)
+    if not w.SetPartFromFile(path, top, True):
+        raise RuntimeError("SetPartFromFile = False")
+    coll = w.PartCollection(True)
+    p = coll.GetByIndex(coll.GetCount() - 1)
+    try:
+        p.fixedComponent = False
+    except Exception:
+        pass
+    # оси вставленной сборки в новой: её X, Y, Z → (d, U, n)-координаты
+    ax = [to_wrap(unit(i), d, U, n) for i in range(3)]
+    pl = p.GetPlacement()
+    pl.SetOrigin(0, 0, 0)
+    done = False
+    try:
+        pl.SetAxes(ax[0][0], ax[0][1], ax[0][2], ax[1][0], ax[1][1], ax[1][2])
+        done = True
+    except Exception:
+        pass
+    if not done:
+        for t in (0, 1, 2):
+            pl.SetVector(t, ax[t][0], ax[t][1], ax[t][2])
+    p.SetPlacement(pl)
+    p.UpdatePlacement()
+    try:
+        p.fixedComponent = True
+    except Exception:
+        pass
+    try:
+        w.RebuildDocument()
+    except Exception:
+        pass
+    box = gabarit(p)
+    if not w.SaveAs(out):
+        raise RuntimeError("не сохранилась " + out)
+    try:
+        w.close()
+    except Exception:
+        pass
+    return out, box
+
 
 
 def box_range(box, v):
@@ -460,7 +549,7 @@ def layout_fallback(s, txt, r0, r1, u0, u1, t0, t1):
 
 def full_section(api7, c, main, top, tbox, cut_point):
     """полный фронтальный разрез = местный разрез, контур которого охватывает весь вид.
-    координаты внутри вида — в его собственной (неповёрнутой) системе: (P·R0, P·U0)."""
+    координаты внутри вида — в его собственной системе: (P·R0, P·U0). пробую несколько вариантов."""
     main_v, top_v = main["v"], top["v"]
     m = 3.0
     a0, a1 = box_range(tbox, main["R0"])
@@ -469,21 +558,35 @@ def full_section(api7, c, main, top, tbox, cut_point):
     rect.X, rect.Y = a0 - m, b0 - m
     rect.Width, rect.Height = (a1 - a0) + 2 * m, (b1 - b0) + 2 * m
     rect.Angle = 0
-    try:
-        rect.Style = K.const(c, ["ksCSConstruction"], 6)     # вспомогательная — на печать не идёт
-    except Exception:
-        pass
+    rect.Style = K.const(c, ["ksCSConstruction"], 6)        # вспомогательная — на печать не идёт
     rect.Update()
-    top_pt = (dot(cut_point, top["R0"]), dot(cut_point, top["U0"]))
-    print("    [диагностика] точка разреза на виде сверху: {:.1f}, {:.1f}".format(*top_pt))
+    tp = (dot(cut_point, top["R0"]), dot(cut_point, top["U0"]))
+    s = top_v.Scale
+    sheet = (top_v.X + s * tp[0], top_v.Y + s * tp[1])
+    tries = [("точка в коорд. вида", tp, True), ("точка в коорд. листа", sheet, True),
+             ("точка в коорд. вида, ModelCut=False", tp, False)]
     cvp = api7.ICutViewParam(main_v)
-    res = cvp.AddCut("", 0, top_pt[0], top_pt[1], True, rect, top_v)
-    idx = res[0] if isinstance(res, (tuple, list)) else res
-    if idx is None or idx < 0:
-        raise RuntimeError("AddCut = {}".format(res))
-    main_v.Update()
-    print("    [диагностика] разрез: индекс {}, разрезов в виде {}".format(idx, getattr(cvp, "CutsCount", "?")))
-    return rect
+    for style in (None, 1):
+        if style is not None:
+            rect.Style = style
+            rect.Update()
+        for what, pt, mc in tries:
+            try:
+                res = cvp.AddCut("", 0, pt[0], pt[1], mc, rect, top_v)
+                idx = res[0] if isinstance(res, (tuple, list)) else res
+            except Exception:
+                idx = "ошибка " + last()
+            print("    [диагностика] AddCut ({}{}; {:.1f}, {:.1f}) = {}".format(
+                what, ", контур основной" if style else "", pt[0], pt[1], idx))
+            if isinstance(idx, int) and idx >= 0:
+                main_v.Update()
+                if style is not None:
+                    rect.Style = K.const(c, ["ksCSConstruction"], 6)
+                    rect.Update()
+                return rect
+    rect.Style = K.const(c, ["ksCSConstruction"], 6)
+    rect.Update()
+    raise RuntimeError("AddCut ни в одном варианте не прошёл")
 
 
 def pos_leader(api7, c, sc, px, py, sx, sy, num):
@@ -660,7 +763,35 @@ def make(kompas, app, api7, c, c3, path):
     if nopos:
         warn("компоненты без позиции: {}".format(", ".join(nopos)))
 
-    R, U, T, t_cut = choose_axes(comps, tbox)
+    view_path = path
+    try:
+        Uo, d, n, ang = choose_frame(comps, tbox)
+        exp = wrap_box(tbox, d, U=Uo, n=n)
+        view_path, wbox = build_wrapper(kompas, path, d, Uo, n)
+        print("  сделал «{}» (повёрнутая копия-ссылка на сборку, держи её рядом с чертежом)".format(
+            os.path.basename(view_path)))
+        print("    [диагностика] габарит в ней: {}; по высоте ждал {:.1f}".format(
+            ", ".join("{:.1f}..{:.1f}".format(wbox[0][i], wbox[1][i]) for i in range(3)),
+            exp[1][1] - exp[0][1]))
+        if abs((wbox[1][1] - wbox[0][1]) - (exp[1][1] - exp[0][1])) > 3:
+            warn("поворот вставленной сборки, похоже, не применился — скинь вывод")
+        for cpt in comps:
+            cpt["box"] = wrap_box(cpt["box"], d, Uo, n)
+        boxes = [x["box"] for x in comps]
+        ub = (tuple(min(b[0][i] for b in boxes) for i in range(3)),
+              tuple(max(b[1][i] for b in boxes) for i in range(3)))
+        # оба габарита не меньше настоящего — берём пересечение (оно точнее)
+        tbox = (tuple(max(wbox[0][i], ub[0][i]) for i in range(3)),
+                tuple(min(wbox[1][i], ub[1][i]) for i in range(3)))
+        print("    [диагностика] беру габарит: {}".format(
+            ", ".join("{:.1f}..{:.1f}".format(tbox[0][i], tbox[1][i]) for i in range(3))))
+        R, U, T = (1, 0, 0), (0, 1, 0), (0, 0, 1)
+        studs = [x for x in comps if x["pos"] in (3, 4, 5)]
+        t_cut = (sum(centre(x["box"])[2] for x in studs) / len(studs)) if studs else centre(tbox)[2]
+    except Exception:
+        warn("повёрнутая сборка для СБ ({}) — строю по исходной, виды могут встать криво".format(last()))
+        view_path = path
+        R, U, T, t_cut = choose_axes(comps, tbox)
     pm, am = find_orient(R, U)
     U_top = neg(T)
     pt, at = find_orient(R, U_top)
@@ -682,7 +813,7 @@ def make(kompas, app, api7, c, c3, path):
     for key, proj, ang, Rf, Uf, name in spec:
         try:
             x, y = lay[key]
-            v = add_view(kompas, api7, c, doc2d7, path, proj, ang, x, y, s, name)
+            v = add_view(kompas, api7, c, doc2d7, view_path, proj, ang, x, y, s, name)
             R0, U0 = ORIENT[proj]
             info = {"v": v, "R0": R0, "U0": U0, "R": Rf, "U": Uf, "ann": v}
             if ang:
