@@ -1,0 +1,692 @@
+# -*- coding: utf-8 -*-
+"""
+Кондуктор 04.070.000 СБ — сборочный чертёж (А3) по ГОТОВОЙ 3D-сборке «Сборка_кондуктора.a3d».
+
+в отличие от прошлого кондуктора геометрия тут не рисуется линиями: виды берутся с модели
+(ассоциативные виды), поэтому всё совпадает со сборкой и само обновится, если модель поменять.
+
+запуск:
+    python konduktor_sb.py                       — ищет *.a3d рядом со скриптом
+    python konduktor_sb.py "D:\\папка\\Сборка_кондуктора.a3d"
+сборка должна лежать в одной папке со своими деталями (Корпус, планка, вороток, стойка 1,
+стойка 2, Пята — с теми же именами, что в сборке).
+рядом со скриптом нужны korpus_drawings.py и oform7.py (из них общие функции).
+
+что делает:
+  1) открывает сборку, читает габариты деталей и сам понимает, где «верх» (ось воротка)
+     и в какой плоскости стоят стойки;
+  2) главный вид — полный фронтальный разрез по плоскости стоек и воротка
+     (местный разрез на весь вид), под ним вид сверху, справа вид слева;
+  3) номера позиций на полках, габаритные размеры (*справочные), ТТ, штамп;
+  4) сохраняет "04.070.000 СБ - Кондуктор.cdw" рядом со сборкой.
+
+позиции (как будут в спецификации):
+  Детали:   1 Корпус 04.070.001, 2 Планка 04.070.002, 3 Вороток 04.070.003,
+            4 Стойка 04.070.004 (модель «стойка 2»), 5 Стойка 04.070.005 (модель «стойка 1»),
+            6 Пята 04.070.006
+  Стандартные изделия: 7 Гайка М6-6H ГОСТ 5915-70, 8 Гайка М6-6H ГОСТ 5929-70
+  обозначения 04.070.005 и 04.070.006 у вас чертежей нет — ПРОВЕРЬ и поправь в POS ниже.
+"""
+
+import glob
+import math
+import os
+import sys
+import traceback
+
+import korpus_drawings as K
+import oform7 as O
+
+# ---------------- что писать в штамп (ПРОВЕРЬ) ----------------
+NAME = "Кондуктор"
+DOC_TYPE = "Сборочный чертеж"
+MARKING = "04.070.000 СБ"
+DEVELOPER = "Чендаров"            # впиши инициалы, например "Чендаров А.А."
+CHECKER = "Савченко Н.В."
+GROUP = "Гр. 2210"
+
+# позиция, обозначение, наименование, как узнать компонент в сборке
+POS = [
+    (1, "04.070.001", "Корпус", lambda f, n: "корпус" in f),
+    (2, "04.070.002", "Планка", lambda f, n: "планк" in f),
+    (3, "04.070.003", "Вороток", lambda f, n: "вороток" in f),
+    (4, "04.070.004", "Стойка", lambda f, n: "стойк" in f and "2" in f),
+    (5, "04.070.005", "Стойка", lambda f, n: "стойк" in f and "1" in f),
+    (6, "04.070.006", "Пята", lambda f, n: "пят" in f),
+    (7, "", "Гайка М6-6H ГОСТ 5915-70", lambda f, n: "5915" in n),
+    (8, "", "Гайка М6-6H ГОСТ 5929-70", lambda f, n: "5929" in n),
+]
+TT = ["*Размеры для справок."]
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+problems = []
+
+# ориентации КОМПАСа: (куда на листе смотрит «вправо», куда «вверх») в осях модели
+ORIENT = {
+    "#Спереди": ((1, 0, 0), (0, 1, 0)),
+    "#Сзади": ((-1, 0, 0), (0, 1, 0)),
+    "#Сверху": ((1, 0, 0), (0, 0, -1)),
+    "#Снизу": ((1, 0, 0), (0, 0, 1)),
+    "#Слева": ((0, 0, 1), (0, 1, 0)),
+    "#Справа": ((0, 0, -1), (0, 1, 0)),
+}
+SCALES = [(5.0, "5:1"), (4.0, "4:1"), (2.5, "2,5:1"), (2.0, "2:1"), (1.0, "1:1"),
+          (0.5, "1:2"), (0.4, "1:2,5"), (0.25, "1:4")]
+
+# раскладка листа А3 (мм листа)
+X_LEFT, X_RIGHT = 20.0, 415.0
+Y_BOTTOM, Y_TOP = 5.0, 292.0
+STAMP_TOP, STAMP_LEFT = 60.0, 230.0
+POS_COL = 30.0        # место под колонку позиций слева/справа от главного вида
+GAP = 28.0            # между видами (там же размеры)
+
+
+def warn(what):
+    problems.append(what)
+    print("  ! не получилось:", what)
+
+
+def last():
+    return traceback.format_exc().strip().splitlines()[-1]
+
+
+# ---------------- векторы ----------------
+def dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def neg(a):
+    return (-a[0], -a[1], -a[2])
+
+
+def unit(axis, sign=1):
+    v = [0, 0, 0]
+    v[axis] = 1 if sign >= 0 else -1
+    return tuple(v)
+
+
+def rotate_ru(r, u, ang):
+    c, s = round(math.cos(math.radians(ang))), round(math.sin(math.radians(ang)))
+    r2 = tuple(r[i] * c - u[i] * s for i in range(3))
+    u2 = tuple(r[i] * s + u[i] * c for i in range(3))
+    return r2, u2
+
+
+def find_orient(R, U):
+    """какую ориентацию КОМПАСа взять и на сколько повернуть вид, чтобы вправо было R, вверх U."""
+    for name, (r, u) in ORIENT.items():
+        for ang in (0, 90, 180, 270):
+            r2, u2 = rotate_ru(r, u, ang)
+            if r2 == tuple(R) and u2 == tuple(U):
+                return name, ang
+    return "#Спереди", 0
+
+
+# ---------------- подключение ----------------
+def connect():
+    import pythoncom
+    from win32com.client import Dispatch, gencache
+    kompas, app, api7, c = K.connect()
+    try:
+        c3 = gencache.EnsureModule("{2CAF168C-7961-4B90-9DA2-701419BEEFE3}", 0, 1, 0).constants
+    except Exception:
+        c3 = None
+    return kompas, app, api7, c, c3
+
+
+def find_assembly():
+    if len(sys.argv) > 1 and sys.argv[1].lower().endswith(".a3d"):
+        return os.path.abspath(sys.argv[1])
+    found = sorted(glob.glob(os.path.join(HERE, "*.a3d")), key=lambda p: ("борк" not in p.lower(), p))
+    if found:
+        return found[0]
+    p = input("не нашёл .a3d рядом со скриптом. вставь полный путь к сборке и нажми Enter: ").strip('" ')
+    return p
+
+
+# ---------------- габариты из сборки ----------------
+def _tuple_out(res, n):
+    """pywin32 отдаёт выходные параметры кортежем: (ok, x, y, ...) или (x, y, ...)."""
+    if isinstance(res, (tuple, list)):
+        vals = list(res)
+        return vals[-n:]
+    raise RuntimeError("нет выходных параметров")
+
+
+def gabarit(part):
+    res = part.GetGabarit(True, False)
+    x1, y1, z1, x2, y2, z2 = _tuple_out(res, 6)
+    return (min(x1, x2), min(y1, y2), min(z1, z2)), (max(x1, x2), max(y1, y2), max(z1, z2))
+
+
+def placement(part):
+    pl = part.GetPlacement()
+    o = tuple(_tuple_out(pl.GetOrigin(), 3))
+    ax = []
+    for t in (0, 1, 2):
+        try:
+            ax.append(tuple(_tuple_out(pl.GetVector(t), 3)))
+        except Exception:
+            ax.append(tuple(_tuple_out(pl.GetAxis(t), 3)))
+    return o, ax
+
+
+def transform_box(box, o, ax):
+    lo, hi = box
+    pts = []
+    for x in (lo[0], hi[0]):
+        for y in (lo[1], hi[1]):
+            for z in (lo[2], hi[2]):
+                pts.append(tuple(o[i] + x * ax[0][i] + y * ax[1][i] + z * ax[2][i] for i in range(3)))
+    return (tuple(min(p[i] for p in pts) for i in range(3)), tuple(max(p[i] for p in pts) for i in range(3)))
+
+
+def outside(box, top):
+    s = 0.0
+    for i in range(3):
+        s += max(0.0, top[0][i] - box[0][i]) + max(0.0, box[1][i] - top[1][i])
+    return s
+
+
+def read_assembly(kompas, c3, path):
+    adoc = kompas.Document3D()
+    if not adoc.Open(path, False):
+        raise RuntimeError("сборка не открылась: " + path)
+    top = adoc.GetPart(getattr(c3, "pTop_Part", -1) if c3 is not None else -1)
+    tbox = gabarit(top)
+    comps = []
+    coll = adoc.PartCollection(True)
+    for i in range(coll.GetCount()):
+        p = coll.GetByIndex(i)
+        try:
+            fname = os.path.basename(str(p.fileName))
+        except Exception:
+            fname = ""
+        try:
+            name = str(p.name)
+        except Exception:
+            name = ""
+        try:
+            raw = gabarit(p)
+        except Exception:
+            warn("габарит компонента {} {}".format(name, fname))
+            continue
+        box = raw
+        try:
+            o, ax = placement(p)
+            tb = transform_box(raw, o, ax)
+            if outside(tb, tbox) <= outside(raw, tbox) + 1e-6:
+                box = tb
+        except Exception:
+            pass
+        comps.append({"file": fname, "name": name, "box": box})
+    return adoc, tbox, comps
+
+
+def centre(box):
+    return tuple((box[0][i] + box[1][i]) / 2 for i in range(3))
+
+
+def size(box):
+    return tuple(box[1][i] - box[0][i] for i in range(3))
+
+
+def match_positions(comps):
+    """каждому компоненту — позиция из POS."""
+    for cpt in comps:
+        f, n = cpt["file"].lower(), cpt["name"]
+        cpt["pos"] = None
+        for num, mark, title, test in POS:
+            try:
+                if test(f, n):
+                    cpt["pos"] = num
+                    break
+            except Exception:
+                pass
+    return comps
+
+
+# ---------------- ориентация ----------------
+def choose_axes(comps, tbox):
+    by = {}
+    for cpt in comps:
+        by.setdefault(cpt["pos"], []).append(cpt)
+    vor = by.get(3, [None])[0]
+    kor = by.get(1, [None])[0]
+    if vor is not None:
+        sz = size(vor["box"])
+        a_up = max(range(3), key=lambda i: sz[i])
+    else:
+        sz = size(tbox)
+        a_up = max(range(3), key=lambda i: sz[i])
+    sign = 1
+    if vor is not None and kor is not None:
+        sign = 1 if centre(vor["box"])[a_up] >= centre(kor["box"])[a_up] else -1
+    U = unit(a_up, sign)
+    rest = [i for i in range(3) if i != a_up]
+    studs = by.get(4, []) + by.get(5, [])
+    if len(studs) >= 2:
+        c1, c2 = centre(studs[0]["box"]), centre(studs[1]["box"])
+        a_r = max(rest, key=lambda i: abs(c1[i] - c2[i]))
+    else:
+        tsz = size(tbox)
+        a_r = max(rest, key=lambda i: tsz[i])
+    R = unit(a_r, 1)
+    T = cross(R, U)
+    if tuple(T) not in [unit(i, s) for i in range(3) for s in (1, -1)]:
+        R = neg(R)
+        T = cross(R, U)
+    # плоскость разреза — через стойки и вороток
+    pts = [centre(x["box"]) for x in studs] + ([centre(vor["box"])] if vor else [])
+    t_cut = sum(dot(p, T) for p in pts) / len(pts) if pts else dot(centre(tbox), T)
+    return R, U, T, t_cut
+
+
+def box_range(box, v):
+    vals = [dot((x, y, z), v) for x in (box[0][0], box[1][0]) for y in (box[0][1], box[1][1])
+            for z in (box[0][2], box[1][2])]
+    return min(vals), max(vals)
+
+
+# ---------------- чертёж ----------------
+def new_drawing_a3(app, api7, c):
+    doc = app.Documents.AddWithDefaultSettings(K.const(c, ["ksDocumentDrawing"], 1), True)
+    doc2d7 = api7.IKompasDocument2D(doc)
+    try:
+        sheet = doc.LayoutSheets.Item(0)
+        sheet.Format.Format = K.const(c, ["ksFormatA3"], 3)
+        sheet.Format.FormatMultiplicity = 1
+        sheet.Format.VerticalOrientation = False
+        sheet.Update()
+    except Exception:
+        warn("формат листа А3 горизонтальный (поставь руками)")
+    return doc, doc2d7
+
+
+def overlay_view(api7, c, doc2d7, x, y, scale, name):
+    """пустой неповёрнутый вид с тем же началом и масштабом — для позиций и размеров,
+    если ассоциативный вид пришлось повернуть (в повёрнутом виде текст лёг бы боком)."""
+    v = doc2d7.ViewsAndLayersManager.Views.Add(K.const(c, ["vt_Normal"], 1))
+    v.X, v.Y = x, y
+    v.Scale = scale
+    v.Angle = 0
+    v.Name = name
+    v.Update()
+    return v
+
+
+def add_view(api7, c, doc2d7, path, proj, ang, x, y, scale, name):
+    v = doc2d7.ViewsAndLayersManager.Views.Add(K.const(c, ["vt_Arbitrary"], 2))
+    av = api7.IAssociationView(v)
+    av.SourceFileName = path
+    av.ProjectionName = proj
+    try:
+        av.HiddenLinesVisible = False
+    except Exception:
+        pass
+    try:
+        av.TangentEdgesVisible = True
+    except Exception:
+        pass
+    v.X, v.Y = x, y
+    v.Scale = scale
+    v.Angle = ang
+    v.Name = name
+    if not v.Update():
+        raise RuntimeError("вид «{}» не создался".format(name))
+    return v
+
+
+def layout(tbox, R, U, T):
+    r0, r1 = box_range(tbox, R)
+    u0, u1 = box_range(tbox, U)
+    t0, t1 = box_range(tbox, T)
+    W, Hh, D = r1 - r0, u1 - u0, t1 - t0
+    for s, txt in SCALES:
+        main_left = X_LEFT + POS_COL + 12
+        main_right = main_left + s * W
+        left_l = main_right + POS_COL + GAP
+        left_r = left_l + s * D
+        main_top = Y_TOP - 22
+        main_bot = main_top - s * Hh
+        top_top = main_bot - GAP
+        top_bot = top_top - s * D
+        ok = left_r <= X_RIGHT - 18 and top_bot >= Y_BOTTOM + 8
+        if left_r > STAMP_LEFT and main_bot < STAMP_TOP + 8:
+            ok = False
+        if main_right + POS_COL > STAMP_LEFT and top_bot < STAMP_TOP + 8:
+            ok = False
+        if ok:
+            return {
+                "s": s, "txt": txt,
+                "main": (main_left - s * r0, main_top - s * u1),
+                # вид сверху: вправо R, вверх -T (ближняя к нам сторона внизу)
+                "top": (main_left - s * r0, top_top - s * (-t0)),
+                # вид слева: вправо T, вверх U
+                "left": (left_l - s * t0, main_top - s * u1),
+                "ranges": (r0, r1, u0, u1, t0, t1),
+            }
+    s, txt = SCALES[-1]
+    warn("сборка не влезла в А3 даже в {} — подвинь виды руками".format(txt))
+    return layout_fallback(s, txt, r0, r1, u0, u1, t0, t1)
+
+
+def layout_fallback(s, txt, r0, r1, u0, u1, t0, t1):
+    return {"s": s, "txt": txt, "main": (80 - s * r0, 270 - s * u1), "top": (80 - s * r0, 120 + s * t0),
+            "left": (250 - s * t0, 270 - s * u1), "ranges": (r0, r1, u0, u1, t0, t1)}
+
+
+def full_section(api7, c, main, top, tbox, cut_point):
+    """полный фронтальный разрез = местный разрез, контур которого охватывает весь вид.
+    координаты внутри вида — в его собственной (неповёрнутой) системе: (P·R0, P·U0)."""
+    main_v, top_v = main["v"], top["v"]
+    m = 3.0
+    a0, a1 = box_range(tbox, main["R0"])
+    b0, b1 = box_range(tbox, main["U0"])
+    rect = api7.IDrawingContainer(main_v).Rectangles.Add()
+    rect.X, rect.Y = a0 - m, b0 - m
+    rect.Width, rect.Height = (a1 - a0) + 2 * m, (b1 - b0) + 2 * m
+    rect.Angle = 0
+    try:
+        rect.Style = K.const(c, ["ksCSConstruction"], 6)     # вспомогательная — на печать не идёт
+    except Exception:
+        pass
+    rect.Update()
+    top_pt = (dot(cut_point, top["R0"]), dot(cut_point, top["U0"]))
+    print("    [диагностика] точка разреза на виде сверху: {:.1f}, {:.1f}".format(*top_pt))
+    cvp = api7.ICutViewParam(main_v)
+    res = cvp.AddCut("", 0, top_pt[0], top_pt[1], True, rect, top_v)
+    idx = res[0] if isinstance(res, (tuple, list)) else res
+    if idx is None or idx < 0:
+        raise RuntimeError("AddCut = {}".format(res))
+    main_v.Update()
+    print("    [диагностика] разрез: индекс {}, разрезов в виде {}".format(idx, getattr(cvp, "CutsCount", "?")))
+    return rect
+
+
+def pos_leader(api7, c, sc, px, py, sx, sy, num):
+    L = sc.Leaders.Add(K.const(c, ["ksDrPosLeader"], 21))
+    pl = api7.IPositionLeader(L)
+    br = api7.IBranchs(L)
+    br.X0, br.Y0 = sx, sy
+    ok = br.AddBranchByPoint(0, px, py)
+    if not ok:
+        ok = br.AddBranchByPoint(-1, px, py)
+    if not ok:
+        raise RuntimeError("AddBranchByPoint = False")
+    if sx < px:                                   # полка влево, чтобы не лезла на вид
+        for nm in ("ksLSLeft", "ksLeaderShelfLeft", "ksShelfLeft"):
+            if hasattr(c, nm):
+                try:
+                    pl.ShelfDirection = getattr(c, nm)
+                except Exception:
+                    pass
+                break
+    O.fill_text(api7, pl.Positions, str(num))
+    try:
+        api7.IBaseLeader(L).ArrowType = O.LEADER_POINT
+    except Exception:
+        pass
+    if not L.Update():
+        raise RuntimeError("Update() = False")
+
+
+def pos_manual(d2, px, py, sx, sy, num, s, right):
+    """запасной вариант: точка, выноска, полка и номер линиями (координаты вида)."""
+    shelf = 9.0 / s
+    d2.ksCircle(px, py, 0.6 / s, 1)
+    d2.ksLineSeg(px, py, sx, sy, 2)
+    x2 = sx + shelf if right else sx - shelf
+    d2.ksLineSeg(sx, sy, x2, sy, 2)
+    d2.ksText(min(sx, x2) + shelf * 0.3, sy + 0.8 / s, 0, 7.0 / s, 1, 0, str(num))
+
+
+def target_point(cpt, R, U, all_by_pos, side):
+    """точка на детали в координатах вида (вправо R, вверх U)."""
+    r0, r1 = box_range(cpt["box"], R)
+    u0, u1 = box_range(cpt["box"], U)
+    rc, uc = (r0 + r1) / 2, (u0 + u1) / 2
+    hw, hh = (r1 - r0) / 2, (u1 - u0) / 2
+    p = cpt["pos"]
+    if p == 3:                                   # вороток — по ободу головки сверху
+        return rc + side * 0.75 * hw, u1 - 0.12 * (u1 - u0)
+    if p == 2:                                   # планка — между центром и стойкой
+        studs = all_by_pos.get(4, []) + all_by_pos.get(5, [])
+        if studs:
+            xs = [sum(box_range(x["box"], R)) / 2 for x in studs]
+            xs = [x for x in xs if (x - rc) * side > 0] or xs
+            xn = min(xs, key=lambda x: abs(x - rc))
+            return (rc + xn) / 2, uc
+        return rc + side * 0.4 * hw, uc
+    if p in (7, 8):                              # гайки — по грани
+        return rc + side * 0.55 * hw, uc
+    return rc + side * 0.6 * hw, uc
+
+
+def put_positions(kompas, api7, c, doc2d7, d2, main_v, lay, comps, R, U):
+    s = lay["s"]
+    r0, r1, u0, u1, t0, t1 = lay["ranges"]
+    rc_all = (r0 + r1) / 2
+    by = {}
+    for cpt in comps:
+        if cpt["pos"]:
+            by.setdefault(cpt["pos"], []).append(cpt)
+    items = []
+    for num, lst in sorted(by.items()):
+        cpt = max(lst, key=lambda x: sum(box_range(x["box"], R)) / 2)   # правый экземпляр
+        side = 1 if sum(box_range(cpt["box"], R)) / 2 >= rc_all else -1
+        if num == 1:
+            side = -1
+        cpt = (max if side > 0 else min)(lst, key=lambda x: sum(box_range(x["box"], R)) / 2)
+        px, py = target_point(cpt, R, U, by, side)
+        items.append([num, side, px, py])
+    sc = api7.ISymbols2DContainer(main_v)
+    step = 11.0 / s                                    # 11 мм листа между полками
+    for side in (-1, 1):
+        col = sorted([it for it in items if it[1] == side], key=lambda it: -it[3])
+        if not col:
+            continue
+        sx = (r0 - POS_COL / s) if side < 0 else (r1 + 8.0 / s)
+        y_prev = None
+        for num, _, px, py in col:
+            sy = py + 4.0 / s
+            if y_prev is not None and sy > y_prev - step:
+                sy = y_prev - step
+            y_prev = sy
+            try:
+                pos_leader(api7, c, sc, px, py, sx, sy, num)
+            except Exception:
+                warn("позиция {} инструментом ({}) — нарисована линиями; лучше поставь руками: "
+                     "Обозначения → Обозначение позиции".format(num, last()))
+                try:
+                    d2.ksOpenView(main_v.Number)
+                    pos_manual(d2, px, py, sx, sy, num, s, side > 0)
+                except Exception:
+                    warn("позиция {} линиями".format(num))
+
+
+def overall_dims(api7, c, view, a0, a1, b0, b1, s, horiz_at, vert_at, with_h=True, with_v=True):
+    """габаритные размеры со звёздочкой (в координатах вида)."""
+    sc = api7.ISymbols2DContainer(view)
+    HOR = K.const(c, ["ksLinDHorizontal"], 0)
+    VER = K.const(c, ["ksLinDVertical"], 1)
+    todo = []
+    if with_h:
+        todo.append((a0, horiz_at, a1, horiz_at, (a0 + a1) / 2, horiz_at, HOR))
+    if with_v:
+        todo.append((vert_at, b0, vert_at, b1, vert_at, (b0 + b1) / 2, VER))
+    for x1, y1, x2, y2, x3, y3, orient in todo:
+        try:
+            d = sc.LineDimensions.Add()
+            d.X1, d.Y1, d.X2, d.Y2 = x1, y1, x2, y2
+            d.Orientation = orient
+            if orient == HOR:
+                d.X3, d.Y3 = x3, y3 + 9.0 / s
+            else:
+                d.X3, d.Y3 = x3 + 9.0 / s, y3           # вертикальный — справа от вида
+            try:
+                api7.IDimensionText(d).Suffix.Str = "*"
+            except Exception:
+                pass
+            d.Update()
+        except Exception:
+            warn("габаритный размер ({})".format(last()))
+
+
+def fill_stamp(kompas, doc, c, scale_txt, mass_txt):
+    K.fill_stamp(kompas, doc, c, {2: MARKING, 5: mass_txt, 6: scale_txt, 9: GROUP,
+                                  110: DEVELOPER, 111: CHECKER})
+    try:
+        stamp = doc.LayoutSheets.Item(0).Stamp
+        t = stamp.Text(1)
+        t.Str = NAME
+        try:
+            line = t.Add()
+            line.Str = DOC_TYPE
+        except Exception:
+            t.Str = NAME + " " + DOC_TYPE
+        stamp.Update()
+    except Exception:
+        warn("наименование в штампе (впиши: {} / {})".format(NAME, DOC_TYPE))
+
+
+def assembly_mass(adoc):
+    try:
+        top = adoc.GetPart(-1)
+        m = top.GetMass()
+        if m and m > 0:
+            return m
+    except Exception:
+        pass
+    return None
+
+
+def make(kompas, app, api7, c, c3, path):
+    print("1) читаю сборку:", path)
+    adoc, tbox, comps = read_assembly(kompas, c3, path)
+    match_positions(comps)
+    print("  габарит сборки: {}".format(", ".join("{:.1f}..{:.1f}".format(tbox[0][i], tbox[1][i]) for i in range(3))))
+    for cpt in comps:
+        b = cpt["box"]
+        print("   поз.{!s:>4}  {:<28} {:<26} {}".format(
+            cpt["pos"], cpt["file"][:28], cpt["name"][:26],
+            " ".join("{:.1f}..{:.1f}".format(b[0][i], b[1][i]) for i in range(3))))
+    missing = [str(n) for n, *_ in POS if not any(x["pos"] == n for x in comps)]
+    if missing:
+        warn("не нашёл в сборке позиции {} — проверь имена файлов (POS в начале скрипта)".format(", ".join(missing)))
+    nopos = [x["file"] or x["name"] for x in comps if not x["pos"]]
+    if nopos:
+        warn("компоненты без позиции: {}".format(", ".join(nopos)))
+
+    R, U, T, t_cut = choose_axes(comps, tbox)
+    pm, am = find_orient(R, U)
+    U_top = neg(T)
+    pt, at = find_orient(R, U_top)
+    pl_, al = find_orient(T, U)
+    print("  оси: вправо {}, вверх {}, к нам {}; разрез на {:.1f}".format(R, U, T, t_cut))
+    print("  главный {} {}°, сверху {} {}°, слева {} {}°".format(pm, am, pt, at, pl_, al))
+    lay = layout(tbox, R, U, T)
+    s = lay["s"]
+    print("  масштаб", lay["txt"])
+    r0, r1, u0, u1, t0, t1 = lay["ranges"]
+
+    print("2) чертёж...")
+    doc, doc2d7 = new_drawing_a3(app, api7, c)
+    d2 = kompas.ActiveDocument2D()
+    views = {}
+    spec = (("main", pm, am, R, U, "Главный вид"),
+            ("top", pt, at, R, U_top, "Вид сверху"),
+            ("left", pl_, al, T, U, "Вид слева"))
+    for key, proj, ang, Rf, Uf, name in spec:
+        try:
+            x, y = lay[key]
+            v = add_view(api7, c, doc2d7, path, proj, ang, x, y, s, name)
+            R0, U0 = ORIENT[proj]
+            info = {"v": v, "R0": R0, "U0": U0, "R": Rf, "U": Uf, "ann": v}
+            if ang:
+                try:
+                    info["ann"] = overlay_view(api7, c, doc2d7, x, y, s, name + " — обозначения")
+                except Exception:
+                    warn("вспомогательный вид для обозначений «{}» ({})".format(name, last()))
+            views[key] = info
+        except Exception:
+            warn("вид «{}» ({})".format(name, last()))
+
+    if "main" in views and "top" in views:
+        try:
+            cut_point = tuple(((r0 + r1) / 2) * R[i] + t_cut * T[i] + ((u0 + u1) / 2) * U[i]
+                              for i in range(3))
+            full_section(api7, c, views["main"], views["top"], tbox, cut_point)
+        except Exception:
+            warn("разрез на главном виде ({}). сделай руками: Виды → Местный разрез → щёлкни по "
+                 "вспомогательному прямоугольнику вокруг главного вида → на виде сверху укажи точку "
+                 "на оси стоек и воротка".format(last()))
+
+    if "main" in views:
+        ann = views["main"]["ann"]
+        try:
+            put_positions(kompas, api7, c, doc2d7, d2, ann, lay, comps, R, U)
+        except Exception:
+            warn("позиции ({})".format(last()))
+        overall_dims(api7, c, ann, r0, r1, u0, u1, s,
+                     horiz_at=u1, vert_at=r1, with_h=True, with_v=False)
+    if "left" in views:
+        # на виде слева: глубина сверху и высота справа (по бокам главного вида — позиции)
+        overall_dims(api7, c, views["left"]["ann"], t0, t1, u0, u1, s,
+                     horiz_at=u1, vert_at=t1, with_h=True, with_v=True)
+
+    try:
+        if not O.tech_demand(api7, doc, TT, warn):
+            d2.ksOpenView(0)
+            d2.ksText(240, 75, 0, 5, 1, 0, "1. " + TT[0])
+    except Exception:
+        warn("ТТ ({})".format(last()))
+
+    m = assembly_mass(adoc)
+    mass_txt = ("{:.2f}".format(m).replace(".", ",")) if m else "0,39"
+    fill_stamp(kompas, doc, c, lay["txt"], mass_txt)
+
+    out = os.path.join(os.path.dirname(path), "{} - {}.cdw".format(MARKING, NAME))
+    try:
+        doc.SaveAs(out)
+        print("  сохранено:", out)
+    except Exception:
+        warn("сохранение (закрой старый файл и запусти ещё раз, или сохрани руками)")
+
+
+def main():
+    path = find_assembly()
+    if not path or not os.path.exists(path):
+        print("нет файла сборки:", path)
+        return 1
+    print("подключаюсь к КОМПАСу...")
+    try:
+        kompas, app, api7, c, c3 = connect()
+    except Exception:
+        print("\nне получилось подключиться к КОМПАСу:\n")
+        traceback.print_exc()
+        return 1
+    try:
+        make(kompas, app, api7, c, c3, path)
+    except Exception:
+        print("\nошибка (скинь этот текст в чат):\n")
+        traceback.print_exc()
+    print("\nруками (через API этого не сделать): в дереве чертежа у главного вида выдели стойки,\n"
+          "вороток и гайки → правой кнопкой «Не разрезать» — по ГОСТ они в разрезе целые.")
+    if problems:
+        print("\nготово, но вот что надо доделать руками / скинуть мне:")
+        for p in problems:
+            print("  -", p)
+    else:
+        print("\nготово, всё построилось!")
+    return 0
+
+
+if __name__ == "__main__":
+    code = main()
+    input("\nнажми Enter, чтобы закрыть окно...")
+    sys.exit(code)
