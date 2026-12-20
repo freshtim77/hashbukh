@@ -58,6 +58,10 @@ POS = [
 ]
 TT = ["*Размеры для справок."]
 
+# главный вид: "местные" — вид с местными разрезами (резьба стоек в корпусе, винт воротка
+# в планке с пятой), "полный" — полный фронтальный разрез через стойки и вороток
+CUT_MODE = "местные"
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 problems = []
 
@@ -589,6 +593,132 @@ def full_section(api7, c, main, top, tbox, cut_point):
     raise RuntimeError("AddCut ни в одном варианте не прошёл")
 
 
+def wavy_closed(x0, y0, x1, y1, amp, period):
+    """замкнутый контур местного разреза: прямоугольник с волнистыми сторонами."""
+    pts = []
+    pts += K.wave_h(y0, x0, x1, amp, period)[:-1]
+    pts += K.wave_v(x1, y0, y1, amp, period)[:-1]
+    pts += K.wave_h(y1, x1, x0, amp, period)[:-1]
+    pts += K.wave_v(x0, y1, y0, amp, period)[:-1]
+    return pts
+
+
+def draw_contour(kompas, app, c, d2, doc, view_num, pts):
+    """контур в виде (API5, кривая Безье через точки, стиль «для линии обрыва»), → объект API7."""
+    style = K.const(c, ["ksCSBreakLine", "ksCSBreak"], 2)
+    d2.ksOpenView(view_num)
+    ref = 0
+    try:
+        d2.ksBezier(1, style)
+        for x, y in pts:
+            d2.ksPoint(x, y, 0)
+        ref = d2.ksEndObj()
+    except Exception:
+        ref = 0
+    if not ref:
+        d2.ksContour(style)
+        K.poly(d2, pts, style)
+        ref = d2.ksEndObj()
+    obj = None
+    try:
+        obj = app.TransferReference(ref, doc)
+    except Exception:
+        pass
+    return ref, obj
+
+
+def try_cut(api7, main_v, top_v, contour, tp, known=None):
+    """AddCut с перебором вариантов; known — вариант, который уже сработал."""
+    s = top_v.Scale
+    sheet = (top_v.X + s * tp[0], top_v.Y + s * tp[1])
+    tries = [("коорд. вида", tp, True), ("коорд. листа", sheet, True), ("коорд. вида, ModelCut=False", tp, False)]
+    if known is not None:
+        tries = [t for t in tries if t[0] == known] + [t for t in tries if t[0] != known]
+    cvp = api7.ICutViewParam(main_v)
+    for what, pt, mc in tries:
+        try:
+            res = cvp.AddCut("", 0, pt[0], pt[1], mc, contour, top_v)
+            idx = res[0] if isinstance(res, (tuple, list)) else res
+        except Exception:
+            idx = "ошибка " + last()
+        print("    [диагностика] AddCut ({}; {:.1f}, {:.1f}) = {}".format(what, pt[0], pt[1], idx))
+        if isinstance(idx, int) and idx >= 0:
+            main_v.Update()
+            return what
+    return None
+
+
+def horiz_width(cpt):
+    """настоящий диаметр/ширина детали поперёк оси «вверх» (по исходному габариту)."""
+    b = cpt.get("obox", cpt["box"])
+    up = cpt.get("up")
+    ax = [i for i in range(3) if not up or up[i] == 0] if up else [0, 2]
+    return min(b[1][i] - b[0][i] for i in ax)
+
+
+def local_zones(comps, R, U):
+    """зоны местных разрезов на главном виде (координаты вида: вправо R, вверх U):
+    низ каждой стойки в корпусе и винт воротка в планке вместе с пятой."""
+    by = {}
+    for cpt in comps:
+        by.setdefault(cpt["pos"], []).append(cpt)
+    kor = by.get(1, [None])[0]
+    pla = by.get(2, [None])[0]
+    vor = by.get(3, [None])[0]
+    pya = by.get(6, [None])[0]
+    rng = lambda cpt, v: box_range(cpt["box"], v)
+    zones = []
+    for cpt in by.get(4, []) + by.get(5, []):
+        xc = sum(rng(cpt, R)) / 2
+        b0 = rng(cpt, U)[0]
+        top = rng(kor, U)[1] if kor else b0 + 8
+        zones.append({"what": "стойка в корпусе", "xc": xc, "half": horiz_width(cpt) / 2 + 2.5,
+                      "y0": b0 - 4, "y1": max(top, b0) + 4})
+    if vor is not None:
+        xc = sum(rng(vor, R)) / 2
+        lo = rng(pya, U)[0] - 2.5 if pya else rng(vor, U)[0] - 2.5
+        hi = rng(pla, U)[1] + 3 if pla else lo + 25
+        half = (horiz_width(pya) / 2 + 2.5) if pya else 7
+        zones.append({"what": "винт воротка в планке и пята", "xc": xc, "half": half, "y0": lo, "y1": hi})
+    # чтобы соседние зоны не налезали друг на друга
+    zones.sort(key=lambda z: z["xc"])
+    for a, b in zip(zones, zones[1:]):
+        gap = b["xc"] - a["xc"]
+        lim = gap / 2 - 0.5
+        a["half"] = min(a["half"], lim)
+        b["half"] = min(b["half"], lim)
+    return zones
+
+
+def local_cuts(kompas, app, api7, c, d2, doc, main, top, comps, R, U, T, t_cut):
+    zones = local_zones(comps, R, U)
+    if not zones:
+        raise RuntimeError("не нашёл, где делать местные разрезы")
+    s = main["v"].Scale
+    known, failed = None, []
+    for z in zones:
+        x0, x1 = z["xc"] - z["half"], z["xc"] + z["half"]
+        pts = wavy_closed(x0, z["y0"], x1, z["y1"], amp=0.6 / s, period=5.0 / s)
+        ref, obj = draw_contour(kompas, app, c, d2, doc, main["v"].Number, pts)
+        # точка, через которую идёт секущая плоскость, — на виде сверху, на оси стоек/воротка
+        P = tuple(z["xc"] * R[i] + t_cut * T[i] for i in range(3))
+        tp = (dot(P, top["R0"]), dot(P, top["U0"]))
+        ok = None
+        if obj is not None:
+            ok = try_cut(api7, main["v"], top["v"], obj, tp, known)
+        else:
+            print("    [диагностика] не смог передать контур в API7 (TransferReference)")
+        if ok:
+            known = ok
+            print("  местный разрез: {} — есть".format(z["what"]))
+        else:
+            failed.append(z["what"])
+    if failed:
+        warn("местные разрезы ({}) — контуры волнистой линией уже нарисованы на главном виде. "
+             "сделай руками: Виды → Местный разрез → щёлкни по контуру → на виде сверху щёлкни "
+             "в точку на оси стоек/воротка. и так для каждого контура".format("; ".join(failed)))
+
+
 def pos_leader(api7, c, sc, px, py, sx, sy, num):
     L = sc.Leaders.Add(K.const(c, ["ksDrPosLeader"], 21))
     pl = api7.IPositionLeader(L)
@@ -776,6 +906,7 @@ def make(kompas, app, api7, c, c3, path):
         if abs((wbox[1][1] - wbox[0][1]) - (exp[1][1] - exp[0][1])) > 3:
             warn("поворот вставленной сборки, похоже, не применился — скинь вывод")
         for cpt in comps:
+            cpt["obox"], cpt["up"] = cpt["box"], Uo
             cpt["box"] = wrap_box(cpt["box"], d, Uo, n)
         boxes = [x["box"] for x in comps]
         ub = (tuple(min(b[0][i] for b in boxes) for i in range(3)),
@@ -825,7 +956,12 @@ def make(kompas, app, api7, c, c3, path):
         except Exception:
             warn("вид «{}» ({})".format(name, last()))
 
-    if "main" in views and "top" in views:
+    if "main" in views and "top" in views and CUT_MODE == "местные":
+        try:
+            local_cuts(kompas, app, api7, c, d2, doc, views["main"], views["top"], comps, R, U, T, t_cut)
+        except Exception:
+            warn("местные разрезы ({})".format(last()))
+    elif "main" in views and "top" in views:
         try:
             cut_point = tuple(((r0 + r1) / 2) * R[i] + t_cut * T[i] + ((u0 + u1) / 2) * U[i]
                               for i in range(3))
