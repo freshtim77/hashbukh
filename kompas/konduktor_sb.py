@@ -633,12 +633,51 @@ def draw_contour(kompas, app, c, d2, doc, view_num, pts):
         d2.ksContour(style)
         K.poly(d2, pts, style)
         ref = d2.ksEndObj()
-    obj = None
-    try:
-        obj = app.TransferReference(ref, doc)
-    except Exception:
-        pass
-    return ref, obj
+    obj, errs = None, []
+    # API5-ссылка → объект API7. второй параметр по-разному понимают версии — пробую варианты
+    for label, dref in (("d2.reference", lambda: d2.reference), ("doc7", lambda: doc),
+                        ("0", lambda: 0)):
+        try:
+            obj = app.TransferReference(ref, dref())
+            if obj is not None:
+                print("    [диагностика] контур передан в API7 ({})".format(label))
+                return ref, obj
+            errs.append(label + ": пусто")
+        except Exception:
+            errs.append(label + ": " + last())
+    print("    [диагностика] TransferReference не вышел: " + " | ".join(errs))
+    return ref, None
+
+
+def last_in_view(api7, view, names=("Beziers", "Contours", "PolyLines2D")):
+    """последний объект нужного типа в виде — если TransferReference не сработал."""
+    dc = api7.IDrawingContainer(view)
+    for nm in names:
+        try:
+            coll = getattr(dc, nm)
+            n = coll.Count
+            if n:
+                for getter in ("Item", "Bezier", "Contour", "PolyLine2D"):
+                    try:
+                        o = getattr(coll, getter)(n - 1)
+                        if o is not None:
+                            print("    [диагностика] контур взял из {}.{}".format(nm, getter))
+                            return o
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+    return None
+
+
+def rect_contour(api7, c, view, x0, y0, x1, y1):
+    r = api7.IDrawingContainer(view).Rectangles.Add()
+    r.X, r.Y = x0, y0
+    r.Width, r.Height = x1 - x0, y1 - y0
+    r.Angle = 0
+    r.Style = K.const(c, ["ksCSBreakLine", "ksCSBreak"], 2)
+    r.Update()
+    return r
 
 
 def try_cut(api7, main_v, top_v, contour, tp, known=None):
@@ -718,10 +757,28 @@ def local_cuts(kompas, app, api7, c, d2, doc, main, top, comps, R, U, T, t_cut):
         P = tuple(z["xc"] * R[i] + t_cut * T[i] for i in range(3))
         tp = (dot(P, top["R0"]), dot(P, top["U0"]))
         ok = None
+        if obj is None:
+            obj = last_in_view(api7, main["v"])
         if obj is not None:
             ok = try_cut(api7, main["v"], top["v"], obj, tp, known)
-        else:
-            print("    [диагностика] не смог передать контур в API7 (TransferReference)")
+        if not ok:
+            # запасной контур — прямоугольник (API7), если разрез по нему пройдёт — волнистый уберу
+            try:
+                r = rect_contour(api7, c, main["v"], x0, z["y0"], x1, z["y1"])
+                print("    [диагностика] пробую прямоугольный контур")
+                ok = try_cut(api7, main["v"], top["v"], r, tp, known)
+                if ok:
+                    try:
+                        d2.ksDeleteObj(ref)
+                    except Exception:
+                        pass
+                else:
+                    try:
+                        r.Delete()
+                    except Exception:
+                        pass
+            except Exception:
+                print("    [диагностика] прямоугольный контур: " + last())
         if ok:
             known = ok
             print("  местный разрез: {} — есть".format(z["what"]))
