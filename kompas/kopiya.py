@@ -36,9 +36,10 @@ SS = 2                          # сглаживание своего ренде
 PX_MM = 10.0                    # точек на мм у своего рендера (254 точки на дюйм)
 LINE_MM = 0.18                  # толщина рёбер на картинке
 
-# изометрии: какие оси модели смотрят на 210° (влево-вниз), 330° (вправо-вниз) и вверх
-ISO = {"XYZ": (0, 1, 2), "YZX": (1, 2, 0), "ZXY": (2, 0, 1)}
-SCHEME = {"XYZ": 1, "ZXY": 2, "YZX": 3}         # ksViewProjectionScheme: Z-, Y-, X-аксонометрия
+# ракурс задаётся тремя осями модели: что смотрит на 210° (влево-вниз, к зрителю), что на 330°
+# (вправо-вниз, к зрителю) и что вверх. минус — ось смотрит в обратную сторону.
+# ("+x", "+y", "+z") — обычная изометрия КОМПАСа, ("-x", "-y", "+z") — та же, но деталь повёрнута на 180°
+SCHEME = {("+x", "+y", "+z"): 1, ("+z", "+x", "+y"): 2, ("+y", "+z", "+x"): 3}      # Z-, Y-, X-аксонометрия
 ISOMETRIC = 7                                   # ksVPIsometric — ориентация «Изометрия»
 STL, BMP, SHADED = 6, 0, 3                      # format_STL, ksRasterFormatBMP, vm_Shaded
 S2, S3, S6 = math.sqrt(2.0), math.sqrt(3.0), math.sqrt(6.0)
@@ -93,8 +94,7 @@ def fit_mesh(tris, box):
 
 def project(p, iso):
     """точка модели -> (вправо, вверх, к зрителю) в мм изометрии; ноль = начало координат модели."""
-    i, j, k = ISO[iso]
-    a, b, c = p[i], p[j], p[k]
+    a, b, c = [(p["xyz".index(v[1])] if v[0] == "+" else -p["xyz".index(v[1])]) for v in iso]
     return (b - a) / S2, (2.0 * c - a - b) / S6, (a + b + c) / S3
 
 
@@ -375,11 +375,16 @@ VIEW_FLAGS = (("hideAllPlanes", True), ("hideAllAxis", True), ("hideAllSketches"
               ("drawMode", SHADED), ("shadedWireframe", True))
 
 
-def _isometry(views, name=None):
-    """включить ориентацию «Изометрия» (или с именем name)."""
-    if name:
-        vp = views.GetByName(name, False, True)
-        return vp is not None and vp.SetCurrent()
+def screen_axes(iso):
+    """куда в координатах модели смотрят «вправо», «вверх» и «к зрителю» выбранного ракурса."""
+    e = [project([1.0 if i == j else 0.0 for j in range(3)], iso) for i in range(3)]
+    return [[e[i][r] for i in range(3)] for r in range(3)]
+
+
+def _by_scheme(views, iso):
+    """обычная изометрия: какая ось вверх, решает схема ориентаций документа."""
+    views.viewProjectionScheme = SCHEME[iso]
+    views.Refresh()
     for i in range(views.GetCount()):
         vp = views.GetByIndex(i)
         if vp.GetViewProjectonType() == ISOMETRIC:
@@ -387,24 +392,41 @@ def _isometry(views, name=None):
     return False
 
 
+def _by_axes(views, m):
+    """свой ракурс через систему координат вида (ось X — вправо, Y — вверх)."""
+    vp = views.NewViewProjection()
+    pl = vp.GetPlacement()
+    pl.SetOrigin(0.0, 0.0, 0.0)
+    pl.SetAxes(*(m[0] + m[1]))
+    return vp.SetPlacement(pl) and vp.SetCurrent()
+
+
+def _by_matrix(views, m):
+    """то же через матрицу 4×4."""
+    import pythoncom
+    from win32com.client import VARIANT
+    vp = views.NewViewProjection()
+    flat = [v for row in m for v in row + [0.0]] + [0.0, 0.0, 0.0, 1.0]
+    return vp.SetMatrix3D(VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, flat)) and vp.SetCurrent()
+
+
 def snapshot(d3, iso, want, folder):
-    """то же, что руками: спрятать плоскости, поставить изометрию, показать всё, снять картинку.
-    какая ось смотрит вверх, решает схема ориентаций документа — ставим нужную; если снимок
-    с расчётным силуэтом не сошёлся, пробуем изометрию под старыми именами."""
+    """то же, что руками: спрятать плоскости, повернуть модель, показать всё, снять картинку.
+    каждый снимок сверяется с расчётным силуэтом: не сошёлся — ракурс ставится другим способом."""
     for name, val in VIEW_FLAGS:
         try:
             setattr(d3, name, val)
         except Exception:
             pass
-    views, err, shot = d3.GetViewProjectionCollection(), "нет изометрии в списке ориентаций", 0
-    try:
-        views.viewProjectionScheme = SCHEME[iso]
-        views.Refresh()
-    except Exception:
-        pass
-    for name in (None, "Изометрия " + iso, "Изометрия XYZ"):
+    views, err, shot = d3.GetViewProjectionCollection(), "ракурс не поставился", 0
+    m = screen_axes(iso)
+    back = [list(r) for r in zip(*m)]                       # если КОМПАС понимает оси наоборот
+    ways = [lambda: _by_scheme(views, iso)] if iso in SCHEME else []
+    ways += [lambda: _by_axes(views, m), lambda: _by_axes(views, back),
+             lambda: _by_matrix(views, m), lambda: _by_matrix(views, back)]
+    for way in ways:
         try:
-            if not _isometry(views, name):
+            if not way():
                 continue
         except Exception:
             err = _last().split(": ", 1)[-1]
@@ -503,10 +525,11 @@ def take_picture(kompas, app, model, iso, box, folder, warn):
 # ---------------------------------------------------------------------------
 #  лист
 # ---------------------------------------------------------------------------
-def axes_of(pic, iso):
-    """[(буква, cos, sin, длина), ...]: ось выходит за силуэт детали на AXIS_OUT."""
+def axes_of(pic):
+    """[(буква, cos, sin, длина), ...]: ось выходит за силуэт детали на AXIS_OUT.
+    оси на листе всегда стоят как на образце: X влево-вниз, Y вправо-вниз, Z вверх (ГОСТ 2.317)."""
     m, res = pic.solid, []
-    for i, ang in zip(ISO[iso], (210.0, 330.0, 90.0)):
+    for letter, ang in zip("XYZ", (210.0, 330.0, 90.0)):
         c, s = math.cos(math.radians(ang)), math.sin(math.radians(ang))
         out, r = 0.0, 0.0
         while r < 200.0:
@@ -514,7 +537,7 @@ def axes_of(pic, iso):
             if 0 <= x < m.w and 0 <= y < m.h and m.mask[y * m.w + x]:
                 out = r
             r += 0.5
-        res.append(("XYZ"[i], c, s, max(AXIS_MIN, out + AXIS_OUT)))
+        res.append((letter, c, s, max(AXIS_MIN, out + AXIS_OUT)))
     return res
 
 
@@ -653,7 +676,7 @@ def line_view(kompas, api7, c, doc2d7, model, x, y, scale, warn):
 
 
 def make_sheet(kompas, app, api7, c, warn, new_drawing, fill_stamp, model, source, path, marking, iso, box, columns):
-    """лист «твёрдая копия». box — габарит детали ((x, y, z) min, (x, y, z) max), iso — ключ из ISO."""
+    """лист «твёрдая копия». box — габарит детали ((x, y, z) min, (x, y, z) max), iso — ракурс (см. SCHEME)."""
     print("2) твёрдая копия (аксонометрия)...")
     if not os.path.exists(model):
         warn("нет модели {} — сначала запусти {}".format(model, source))
@@ -665,13 +688,12 @@ def make_sheet(kompas, app, api7, c, warn, new_drawing, fill_stamp, model, sourc
             pic = take_picture(kompas, app, model, iso, box, folder, warn)
         except Exception:
             warn("затенённая картинка — {}. на листе будет вид линиями; руками: открой модель, спрячь плоскости, "
-                 "поставь изометрию (ось {} вверх), сделай снимок и вставь: Вставка → Рисунок. буквы у осей "
-                 "сверь с моделью".format(_last(), iso[2]))
+                 "поверни её как надо, сделай снимок и вставь: Вставка → Рисунок".format(_last()))
         doc, doc2d7 = new_drawing(app, api7, c)
         d2 = kompas.ActiveDocument2D()
         axes, x0, y0 = None, 105.0, 165.0
         if pic is not None:
-            axes = axes_of(pic, iso)
+            axes = axes_of(pic)
             x0, y0, fits = place(pic, axes)
             if not fits:
                 warn("деталь с осями не влезла в поле листа — уменьши AXIS_OUT в kopiya.py")
@@ -690,8 +712,8 @@ def make_sheet(kompas, app, api7, c, warn, new_drawing, fill_stamp, model, sourc
                      "масштаб 1, угол в точку {:.1f}; {:.1f}".format(_last(), keep, x0 + pic.x0, y0 + pic.y0))
         else:
             line_view(kompas, api7, c, doc2d7, model, x0, y0, 1.0, warn)
-            axes = [("XYZ"[i], math.cos(math.radians(a)), math.sin(math.radians(a)), 75.0)
-                    for i, a in zip(ISO[iso], (210.0, 330.0, 90.0))]
+            axes = [(v, math.cos(math.radians(a)), math.sin(math.radians(a)), 75.0)
+                    for v, a in zip("XYZ", (210.0, 330.0, 90.0))]
         try:
             d2.ksOpenView(0)
             draw_axes(d2, x0, y0, axes)
