@@ -1,12 +1,17 @@
 # -*- coding: utf-8 -*-
 """
-kopiya.py — лист «твёрдая копия» детали (как образец «Планка» 04.070.002): А4, посередине
-затенённая изометрия модели, оси X, Y, Z со стрелками, под ней текст «Твёрдая копия ...», штамп.
+tverdaya_kopiya.py — листы «твёрдая копия» на корпус, винт и зажим (как образец «Планка» 04.070.002):
+А4, посередине затенённая изометрия модели, оси X, Y, Z со стрелками, текст «Твёрдая копия ...», штамп.
 
-сам по себе не запускается, его берут vint_drawings.py, zazhim_drawings.py, korpus_drawings.py:
-  python vint_drawings.py iso
-  python zazhim_drawings.py iso
-  python korpus_drawings.py iso
+отдельный скрипт: другие скрипты, чертежи и старые листы «- аксонометрия» он не трогает. создаёт рядом:
+  "04.054.001 Корпус - твёрдая копия.cdw"
+  "04.054.002 Винт - твёрдая копия.cdw"
+  "04.054.003 Зажим - твёрдая копия.cdw"
+нужны только модели "04.054.00N Имя.m3d" в этой же папке (их делают korpus.py, vint.py, zazhim.py).
+
+запуск:
+  python tverdaya_kopiya.py          — все три листа
+  python tverdaya_kopiya.py korpus   — только корпус (ещё можно vint, zazhim)
 
 откуда картинка: в чертеже КОМПАСа вид полутоновым не бывает, поэтому делается как руками —
 модель открывается, плоскости прячутся, ставится изометрия, и этот вид идёт на лист рисунком.
@@ -23,6 +28,24 @@ import time
 import traceback
 import zlib
 
+# ================= детали =================
+# iso — ракурс: какие оси модели смотрят влево-вниз, вправо-вниз (обе к зрителю) и вверх, минус — наоборот
+# box — габарит детали в модели, мм; origin — точка модели, из которой выходят оси (середина детали)
+PARTS = {
+    "korpus": dict(name="Корпус", marking="04.054.001", source="korpus.py", iso=("-x", "+z", "+y"),
+                   box=((0.0, 0.0, -35.0), (50.0, 60.0, 35.0)), origin=(25.0, 30.0, 0.0)),
+    "vint": dict(name="Винт", marking="04.054.002", source="vint.py", iso=("-x", "-y", "+z"),
+                 box=((0.0, -13.0, -13.0), (80.0, 13.0, 13.0)), origin=(40.0, 0.0, 0.0)),
+    "zazhim": dict(name="Зажим", marking="04.054.003", source="zazhim.py", iso=("+x", "-z", "+y"),
+                   box=((0.0, -10.0, -10.0), (43.0, 26.0, 10.0)), origin=(21.5, 0.0, 0.0)),
+}
+MATERIAL = "Сталь 10 ГОСТ 1050-2013"
+SCALE_TXT = "1:1"
+DEVELOPER = "Овчаренко Т.Д."
+CHECKER = "Савченко Н.В."
+GROUP = "ИДЭУ Гр. 2210"         # графа 9; масса на образце пустая — не заполняется
+
+# ================= лист =================
 TEXT_H = 5.0                    # шрифт текста над штампом и букв у осей, мм
 TEXT_X, TEXT_Y = 28.0, 75.0     # начало первой строки «Твёрдая копия ...», мм листа
 TEXT_STEP = 7.0                 # шаг строк
@@ -43,6 +66,15 @@ SCHEME = {("+x", "+y", "+z"): 1, ("+z", "+x", "+y"): 2, ("+y", "+z", "+x"): 3}  
 ISOMETRIC = 7                                   # ksVPIsometric — ориентация «Изометрия»
 STL, BMP, SHADED = 6, 0, 3                      # format_STL, ksRasterFormatBMP, vm_Shaded
 S2, S3, S6 = math.sqrt(2.0), math.sqrt(3.0), math.sqrt(6.0)
+
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+problems = []
+
+
+def warn(what):
+    problems.append(what)
+    print("  ! не получилось:", what)
 
 
 def _last():
@@ -468,7 +500,7 @@ def export_stl(d3, path):
     raise RuntimeError("КОМПАС не отдал сетку модели (STL)")
 
 
-def take_picture(kompas, app, model, iso, box, folder, warn):
+def take_picture(kompas, app, model, iso, box, folder):
     """картинка детали. если модель уже была открыта, она остаётся открытой, а спрятанное
     (плоскости, эскизы) возвращается как было."""
     was = None
@@ -520,6 +552,71 @@ def take_picture(kompas, app, model, iso, box, folder, warn):
                     doc.Close(0)                            # kdDoNotSaveChanges: модель не меняем
         except Exception:
             pass
+
+
+# ---------------------------------------------------------------------------
+#  КОМПАС: подключение, новый лист, штамп
+# ---------------------------------------------------------------------------
+def connect():
+    import pythoncom
+    from win32com.client import Dispatch, gencache
+
+    c = gencache.EnsureModule("{75C9F5D0-B5B8-4526-8681-9903C567D2ED}", 0, 1, 0).constants
+    api5 = gencache.EnsureModule("{0422828C-F174-495E-AC5D-D31014DBBE87}", 0, 1, 0)
+    api7 = gencache.EnsureModule("{69AC2981-37C0-4379-84FD-5DD2F3C0A520}", 0, 1, 0)
+    kompas = api5.KompasObject(
+        Dispatch("Kompas.Application.5")._oleobj_.QueryInterface(
+            api5.KompasObject.CLSID, pythoncom.IID_IDispatch))
+    app = api7.IApplication(
+        Dispatch("Kompas.Application.7")._oleobj_.QueryInterface(
+            api7.IApplication.CLSID, pythoncom.IID_IDispatch))
+    kompas.Visible = True
+    return kompas, app, api7, c
+
+
+def const(c, names, default=None):
+    for n in names:
+        if hasattr(c, n):
+            return getattr(c, n)
+    return default
+
+
+def new_drawing(app, api7, c):
+    doc = app.Documents.AddWithDefaultSettings(const(c, ["ksDocumentDrawing"], 1), True)
+    doc2d7 = api7.IKompasDocument2D(doc)
+    try:
+        sheet = doc.LayoutSheets.Item(0)
+        sheet.Format.Format = const(c, ["ksFormatA4"], 4)
+        sheet.Format.FormatMultiplicity = 1
+        sheet.Format.VerticalOrientation = True
+        sheet.Update()
+    except Exception:
+        warn("формат листа А4 (проверь, что лист А4 вертикальный)")
+    return doc, doc2d7
+
+
+def fill_stamp(kompas, doc, c, columns):
+    try:
+        stamp = doc.LayoutSheets.Item(0).Stamp
+        for col, txt in columns.items():
+            stamp.Text(col).Str = txt
+        stamp.Update()
+        return
+    except Exception:
+        pass
+    try:
+        d2 = kompas.ActiveDocument2D()
+        st = d2.GetStamp()
+        st.ksOpenStamp()
+        for col, txt in columns.items():
+            st.ksColumnNumber(col)
+            itp = kompas.GetParamStruct(c.ko_TextItemParam)
+            itp.Init()
+            itp.s = txt
+            st.ksTextLine(itp)
+        st.ksCloseStamp()
+    except Exception:
+        warn("штамп (заполни графы руками)")
 
 
 # ---------------------------------------------------------------------------
@@ -588,7 +685,7 @@ def _rect(kompas, c, d2, ref):
     return min(b.x, t.x), min(b.y, t.y), max(b.x, t.x), max(b.y, t.y)
 
 
-def insert_picture(kompas, api7, c, d2, doc2d7, path, x, y, w, h, warn):
+def insert_picture(kompas, api7, c, d2, doc2d7, path, x, y, w, h):
     """рисунок внедряется в чертёж (файл потом не нужен), левый нижний угол в (x, y), размер w×h мм.
     ставится, меряется и, если КОМПАС понял размер или точку привязки по-своему, переставляется."""
     def by_api5(px, py, scale):
@@ -646,7 +743,7 @@ def insert_picture(kompas, api7, c, d2, doc2d7, path, x, y, w, h, warn):
     raise RuntimeError(err)
 
 
-def line_view(kompas, api7, c, doc2d7, model, x, y, scale, warn):
+def line_view(kompas, api7, c, doc2d7, model, x, y, scale):
     """запасной вариант: обычный ассоциативный вид изометрии линиями (без полутонов)."""
     name = "#Изометрия XYZ"
     try:
@@ -675,19 +772,20 @@ def line_view(kompas, api7, c, doc2d7, model, x, y, scale, warn):
             warn("ассоциативный вид изометрии — " + _last())
 
 
-def make_sheet(kompas, app, api7, c, warn, new_drawing, fill_stamp, model, source, path, marking, iso, box, columns,
-               origin=(0.0, 0.0, 0.0)):
-    """лист «твёрдая копия». box — габарит детали ((x, y, z) min, (x, y, z) max), iso — ракурс (см. SCHEME),
-    origin — из какой точки модели выходят оси."""
-    print("2) твёрдая копия (аксонометрия)...")
+def make_sheet(kompas, app, api7, c, part):
+    """один лист «твёрдая копия»."""
+    name, marking, iso = part["name"], part["marking"], part["iso"]
+    model = os.path.join(HERE, "{} {}.m3d".format(marking, name))
+    path = os.path.join(HERE, "{} {} - твёрдая копия.cdw".format(marking, name))
+    print("{} {}...".format(marking, name))
     if not os.path.exists(model):
-        warn("нет модели {} — сначала запусти {}".format(model, source))
+        warn("нет модели {} — сначала запусти {}".format(model, part["source"]))
         return
-    folder = tempfile.mkdtemp(prefix="_kopiya_", dir=os.path.dirname(os.path.abspath(path)))
+    folder = tempfile.mkdtemp(prefix="_kopiya_", dir=HERE)
     try:
         pic = None
         try:
-            pic = take_picture(kompas, app, model, iso, box, folder, warn)
+            pic = take_picture(kompas, app, model, iso, part["box"], folder)
         except Exception:
             warn("затенённая картинка — {}. на листе будет вид линиями; руками: открой модель, спрячь плоскости, "
                  "поверни её как надо, сделай снимок и вставь: Вставка → Рисунок".format(_last()))
@@ -695,13 +793,13 @@ def make_sheet(kompas, app, api7, c, warn, new_drawing, fill_stamp, model, sourc
         d2 = kompas.ActiveDocument2D()
         axes, x0, y0 = None, 105.0, 165.0
         if pic is not None:
-            u, v, _ = project(origin, iso)                  # дальше всё считается от точки, откуда идут оси
+            u, v, _ = project(part["origin"], iso)                  # дальше всё считается от точки, откуда идут оси
             for q in {id(pic): pic, id(pic.solid): pic.solid}.values():
                 q.x0, q.y0 = q.x0 - u, q.y0 - v
             axes = axes_of(pic)
             x0, y0, fits = place(pic, axes)
             if not fits:
-                warn("деталь с осями не влезла в поле листа — уменьши AXIS_OUT в kopiya.py")
+                warn("деталь с осями не влезла в поле листа — уменьши AXIS_OUT")
             for _, cs, sn, r in axes:                       # оси и на самой картинке: рисунок их не закроет
                 pic.line(0, 0, r * cs, r * sn)
             png = os.path.join(folder, "kopiya.png")
@@ -709,14 +807,14 @@ def make_sheet(kompas, app, api7, c, warn, new_drawing, fill_stamp, model, sourc
             d2.ksOpenView(0)
             try:
                 w, h = pic.size()
-                insert_picture(kompas, api7, c, d2, doc2d7, png, x0 + pic.x0, y0 + pic.y0, w, h, warn)
+                insert_picture(kompas, api7, c, d2, doc2d7, png, x0 + pic.x0, y0 + pic.y0, w, h)
             except Exception:
                 keep = os.path.splitext(path)[0] + ".png"
                 shutil.copy(png, keep)
                 warn("рисунок не вставился ({}) — вставь руками: Вставка → Рисунок, файл {}, "
                      "масштаб 1, угол в точку {:.1f}; {:.1f}".format(_last(), keep, x0 + pic.x0, y0 + pic.y0))
         else:
-            line_view(kompas, api7, c, doc2d7, model, x0, y0, 1.0, warn)
+            line_view(kompas, api7, c, doc2d7, model, x0, y0, 1.0)
             axes = [(v, math.cos(math.radians(a)), math.sin(math.radians(a)), 75.0)
                     for v, a in zip("XYZ", (210.0, 330.0, 90.0))]
         try:
@@ -727,7 +825,8 @@ def make_sheet(kompas, app, api7, c, warn, new_drawing, fill_stamp, model, sourc
                 d2.ksText(TEXT_X, TEXT_Y - i * TEXT_STEP, 0, TEXT_H, 1, 0, s)
         except Exception:
             warn("оси или текст «Твёрдая копия» — " + _last())
-        fill_stamp(kompas, doc, c, columns)
+        fill_stamp(kompas, doc, c, {1: name, 2: marking, 3: MATERIAL, 6: SCALE_TXT, 9: GROUP,
+                                    110: DEVELOPER, 111: CHECKER})
         try:
             if doc.SaveAs(path) is False:
                 raise RuntimeError("SaveAs = False")
@@ -738,6 +837,36 @@ def make_sheet(kompas, app, api7, c, warn, new_drawing, fill_stamp, model, sourc
         shutil.rmtree(folder, ignore_errors=True)
 
 
+def main():
+    names = [a.lower() for a in sys.argv[1:]] or list(PARTS)
+    wrong = [n for n in names if n not in PARTS]
+    if wrong:
+        print("не знаю деталь «{}», есть: {}".format(wrong[0], ", ".join(PARTS)))
+        return 1
+    print("подключаюсь к КОМПАСу...")
+    try:
+        kompas, app, api7, c = connect()
+    except Exception:
+        print("\nне получилось подключиться к КОМПАСу:\n")
+        traceback.print_exc()
+        return 1
+    for n in names:
+        try:
+            make_sheet(kompas, app, api7, c, PARTS[n])
+        except Exception:
+            problems.append("лист «{}» не сделан, текст ошибки выше".format(PARTS[n]["name"]))
+            print("\nошибка (скинь этот текст в чат):\n")
+            traceback.print_exc()
+    if problems:
+        print("\nготово, но вот что надо доделать руками / скинуть мне:")
+        for p in problems:
+            print("  -", p)
+    else:
+        print("\nготово, всё построилось!")
+    return 0
+
+
 if __name__ == "__main__":
-    print(__doc__)
-    sys.exit(0)
+    code = main()
+    input("\nнажми Enter, чтобы закрыть окно...")
+    sys.exit(code)

@@ -6,7 +6,7 @@
   1) "<обозначение> Корпус.cdw"               — А3, М 1:1: фронтальный разрез, вид сверху,
                                                  вид слева с местными разрезами, размеры, шероховатость,
                                                  технические требования, штамп
-  2) "<обозначение> Корпус - аксонометрия.cdw" — твёрдая копия: затенённая изометрия с осями X, Y, Z (kopiya.py)
+  2) "<обозначение> Корпус - аксонометрия.cdw" — изометрия из модели с осями x, y, z
 
 для аксонометрии нужна модель (её делает korpus.py).
 рядом со скриптом должны лежать oform7.py (инструменты оформления) и korpus.py (обозначение).
@@ -14,7 +14,7 @@
 запуск:
   python korpus_drawings.py        — оба файла
   python korpus_drawings.py main   — только чертёж
-  python korpus_drawings.py iso    — только твёрдая копия (аксонометрия)
+  python korpus_drawings.py iso    — только аксонометрия
 """
 
 import math
@@ -22,7 +22,6 @@ import os
 import sys
 import traceback
 
-import kopiya as Q
 import oform7 as O
 from korpus import MARKING          # обозначение — одно на все скрипты, меняется в korpus.py
 
@@ -81,12 +80,6 @@ ISO_SCALE = 1.0
 SCALE_ISO_TXT = "1:1"
 AXIS_Z, AXIS_X, AXIS_Y = 105.0, 70.0, 95.0
 AXIS_TEXT_H = 5.0
-
-COPY_ISO = ("-x", "+z", "+y")     # ракурс твёрдой копии (как задаётся — в kopiya.py): окно под зажим слева, пластина сверху;
-                                  # окно справа — ("-z", "-x", "+y")
-COPY_BOX = ((0.0, 0.0, -35.0), (50.0, 60.0, 35.0))      # габарит детали в модели, мм
-COPY_ORIGIN = (25.0, 30.0, 0.0)    # оси выходят из середины корпуса (50×60×70)
-COPY_GROUP = "ИДЭУ Гр. 2210"       # графа 9 на твёрдой копии — как на образце
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL_PATH = os.path.join(HERE, "{} {}.m3d".format(MARKING, NAME))
@@ -521,8 +514,7 @@ def iso_axes(d2, x0=ISO_X, y0=ISO_Y, lengths=(AXIS_X, AXIS_Y, AXIS_Z)):
 
 def make_iso(kompas, app, api7, c, model=MODEL_PATH, path=ISO_PATH, source="korpus.py",
              x0=ISO_X, y0=ISO_Y, lengths=(AXIS_X, AXIS_Y, AXIS_Z), stamp=None):
-    """изометрия линиями с осями x, y, z — отсюда её берёт sborka_drawing.py для листа МСЕ.
-    stamp(doc) — своё заполнение штампа."""
+    """лист А4 с изометрией модели и осями x, y, z. stamp(doc) — своё заполнение штампа (для сборки)."""
     print("2) аксонометрия...")
     if not os.path.exists(model):
         warn("нет модели {} — сначала запусти {}".format(model, source))
@@ -578,13 +570,6 @@ def make_iso(kompas, app, api7, c, model=MODEL_PATH, path=ISO_PATH, source="korp
         warn("сохранение аксонометрии (закрой старый файл и запусти ещё раз, или сохрани руками)")
 
 
-def make_copy(kompas, app, api7, c):
-    """твёрдая копия: затенённая изометрия, оси, текст и штамп (масса пустая — как на образце)."""
-    Q.make_sheet(kompas, app, api7, c, warn, new_drawing, fill_stamp, MODEL_PATH, "korpus.py", ISO_PATH, MARKING,
-                 COPY_ISO, COPY_BOX, {1: NAME, 2: MARKING, 3: MATERIAL, 6: "1:1", 9: COPY_GROUP,
-                                      110: DEVELOPER, 111: CHECKER}, COPY_ORIGIN)
-
-
 def main():
     print("материал в скрипте:", MATERIAL)
     print("подключаюсь к КОМПАСу...")
@@ -596,7 +581,7 @@ def main():
         return 1
 
     arg = sys.argv[1].lower() if len(sys.argv) > 1 else ""
-    steps = {"iso": (make_copy,), "main": (make_drawing,)}.get(arg, (make_drawing, make_copy))
+    steps = {"iso": (make_iso,), "main": (make_drawing,)}.get(arg, (make_drawing, make_iso))
     for step in steps:
         try:
             step(kompas, app, api7, c)
