@@ -1,6 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-Кондуктор — сборочный чертёж (А3, М 1:1) в КОМПАС-3D v24.
+Кондуктор — сборочный чертёж (А3, М 1:1) и модель сборочной единицы (А4) в КОМПАС-3D v24.
+создаёт рядом со скриптом:
+  1) "04.054.000 СБ Кондуктор.cdw"   — сборочный чертёж
+  2) "04.054.000 МСЕ Кондуктор.cdw"  — изометрия сборки с осями x, y, z (нужна модель .a3d от sborka.py)
 
 раскладка как на ручном СБ: слева сверху фронтальный разрез, под ним вид сверху,
 справа вид слева, разрезы А-А и Б-Б. корпус — уже с приваренной пластиной (одна деталь),
@@ -12,7 +15,10 @@
   2 Винт                        04.054.002
   3 Зажим                       04.054.003
 
-запуск:  python sborka_drawing.py
+запуск:
+  python sborka_drawing.py        — оба файла
+  python sborka_drawing.py main   — только сборочный чертёж
+  python sborka_drawing.py iso    — только модель сборочной единицы
 нужны рядом korpus_drawings.py (общие функции), oform7.py (инструменты оформления), korpus.py и sborka.py (обозначения).
 """
 
@@ -28,6 +34,8 @@ import sborka as S
 NAME = "Кондуктор"
 DOC_TYPE = "Сборочный чертеж"
 MARKING = S.ASM_MARKING + " СБ"    # само обозначение — в sborka.py
+ISO_TYPE = "Модель сборочной единицы"
+ISO_MARKING = S.ASM_MARKING + " МСЕ"
 POS_KORPUS, POS_VINT, POS_ZAZHIM = 1, 2, 3
 SCALE_TXT = "1:1"
 MASS = "1,02"                      # кг: корпус 0,83 + зажим 0,11 + винт 0,08 (по размерам, 7,85 г/см3)
@@ -50,6 +58,8 @@ MARK_H = O.H_POS          # высота надписей «А–А», «Б–Б
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DRAWING_PATH = os.path.join(HERE, "{} {}.cdw".format(MARKING, NAME))
+ISO_PATH = os.path.join(HERE, "{} {}.cdw".format(ISO_MARKING, NAME))
+MODEL_PATH = os.path.join(HERE, "{} {}.a3d".format(S.ASM_MARKING, S.ASM_NAME))
 
 poly, hatch, wave_v, wave_h, thread_arc = K.poly, K.hatch, K.wave_v, K.wave_h, K.thread_arc
 warn, problems = K.warn, K.problems
@@ -290,8 +300,8 @@ def new_drawing_a3(app, api7, c):
     return doc, doc2d7
 
 
-def fill_stamp(kompas, doc, c):
-    K.fill_stamp(kompas, doc, c, {2: MARKING, 5: MASS, 6: SCALE_TXT, 9: K.GROUP,
+def fill_stamp(kompas, doc, c, marking=MARKING, doc_type=DOC_TYPE):
+    K.fill_stamp(kompas, doc, c, {2: marking, 5: MASS, 6: SCALE_TXT, 9: K.GROUP,
                                   110: K.DEVELOPER, 111: K.CHECKER})
     # наименование в две строки: "Кондуктор" / "Сборочный чертеж"
     try:
@@ -300,12 +310,12 @@ def fill_stamp(kompas, doc, c):
         t.Str = NAME
         try:
             line = t.Add()
-            line.Str = DOC_TYPE
+            line.Str = doc_type
         except Exception:
-            t.Str = NAME + " " + DOC_TYPE
+            t.Str = NAME + " " + doc_type
         stamp.Update()
     except Exception:
-        warn("наименование в штампе (впиши: {} / {})".format(NAME, DOC_TYPE))
+        warn("наименование в штампе (впиши: {} / {})".format(NAME, doc_type))
 
 
 def make_drawing(kompas, app, api7, c):
@@ -341,6 +351,14 @@ def make_drawing(kompas, app, api7, c):
         warn("сохранение (закрой старый файл и запусти ещё раз, или сохрани руками)")
 
 
+def make_iso(kompas, app, api7, c):
+    """модель сборочной единицы: изометрия сборки на А4. точка (105, 160) подобрана так,
+    чтобы сборка 80×70×60 влезла в лист, какой бы осью вверх КОМПАС её ни повернул."""
+    K.make_iso(kompas, app, api7, c, model=MODEL_PATH, path=ISO_PATH, source="sborka.py",
+               x0=105.0, y0=160.0, lengths=(70.0, 85.0, 95.0),
+               stamp=lambda doc: fill_stamp(kompas, doc, c, ISO_MARKING, ISO_TYPE))
+
+
 def main():
     print("подключаюсь к КОМПАСу...")
     try:
@@ -349,11 +367,13 @@ def main():
         print("\nне получилось подключиться к КОМПАСу:\n")
         traceback.print_exc()
         return 1
-    try:
-        make_drawing(kompas, app, api7, c)
-    except Exception:
-        print("\nошибка (скинь этот текст в чат):\n")
-        traceback.print_exc()
+    arg = sys.argv[1].lower() if len(sys.argv) > 1 else ""
+    for step in {"iso": (make_iso,), "main": (make_drawing,)}.get(arg, (make_drawing, make_iso)):
+        try:
+            step(kompas, app, api7, c)
+        except Exception:
+            print("\nошибка (скинь этот текст в чат):\n")
+            traceback.print_exc()
 
     if problems:
         print("\nготово, но вот что надо доделать руками / скинуть мне:")

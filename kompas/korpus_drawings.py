@@ -501,35 +501,37 @@ def make_drawing(kompas, app, api7, c):
         warn("сохранение чертежа (закрой старый файл и запусти ещё раз, или сохрани руками)")
 
 
-def iso_axes(d2):
+def iso_axes(d2, x0=ISO_X, y0=ISO_Y, lengths=(AXIS_X, AXIS_Y, AXIS_Z)):
     d2.ksOpenView(0)
-    for label, ang, length in (("z", 90.0, AXIS_Z), ("x", 210.0, AXIS_X), ("y", 330.0, AXIS_Y)):
+    for label, ang, length in (("z", 90.0, lengths[2]), ("x", 210.0, lengths[0]), ("y", 330.0, lengths[1])):
         a = math.radians(ang)
-        ex, ey = ISO_X + length * math.cos(a), ISO_Y + length * math.sin(a)
-        d2.ksLineSeg(ISO_X, ISO_Y, ex, ey, 2)
-        tx = ISO_X + (length + 4) * math.cos(a) - 1.5
-        ty = ISO_Y + (length + 4) * math.sin(a) - 2.5
+        ex, ey = x0 + length * math.cos(a), y0 + length * math.sin(a)
+        d2.ksLineSeg(x0, y0, ex, ey, 2)
+        tx = x0 + (length + 4) * math.cos(a) - 1.5
+        ty = y0 + (length + 4) * math.sin(a) - 2.5
         d2.ksText(tx, ty, 0, AXIS_TEXT_H, 1, 0, label)
 
 
-def make_iso(kompas, app, api7, c):
+def make_iso(kompas, app, api7, c, model=MODEL_PATH, path=ISO_PATH, source="korpus.py",
+             x0=ISO_X, y0=ISO_Y, lengths=(AXIS_X, AXIS_Y, AXIS_Z), stamp=None):
+    """лист А4 с изометрией модели и осями x, y, z. stamp(doc) — своё заполнение штампа (для сборки)."""
     print("2) аксонометрия...")
-    if not os.path.exists(MODEL_PATH):
-        warn("нет модели {} — сначала запусти korpus.py".format(MODEL_PATH))
+    if not os.path.exists(model):
+        warn("нет модели {} — сначала запусти {}".format(model, source))
         return
     doc, doc2d7 = new_drawing(app, api7, c)
 
     try:
         v = doc2d7.ViewsAndLayersManager.Views.Add(const(c, ["vt_Arbitrary"]))
         av = api7.IAssociationView(v)
-        av.SourceFileName = MODEL_PATH
+        av.SourceFileName = model
         av.ProjectionName = "#Изометрия XYZ"
         try:
             av.HiddenLinesVisible = False
             av.TangentEdgesVisible = True
         except Exception:
             pass
-        v.X, v.Y = ISO_X, ISO_Y
+        v.X, v.Y = x0, y0
         v.Scale = ISO_SCALE
         v.Name = "Изометрия"
         v.Update()
@@ -538,13 +540,13 @@ def make_iso(kompas, app, api7, c):
             d2 = kompas.ActiveDocument2D()
             ap = kompas.GetParamStruct(c.ko_AssociationViewParam)
             ap.Init()
-            ap.fileName = MODEL_PATH
+            ap.fileName = model
             ap.projectionName = "#Изометрия XYZ"
             ap.hiddenLinesShow = False
             ap.tangentEdgesShow = True
             vp = ap.GetViewParam()
             vp.Init()
-            vp.x, vp.y = ISO_X, ISO_Y
+            vp.x, vp.y = x0, y0
             vp.scale_ = ISO_SCALE
             vp.name = "Изометрия"
             d2.ksCreateSheetArbitraryView(ap, 0)
@@ -552,15 +554,18 @@ def make_iso(kompas, app, api7, c):
             warn("ассоциативный вид изометрии — " + traceback.format_exc().splitlines()[-1])
 
     try:
-        iso_axes(kompas.ActiveDocument2D())
+        iso_axes(kompas.ActiveDocument2D(), x0, y0, lengths)
     except Exception:
         warn("оси x, y, z — " + traceback.format_exc().splitlines()[-1])
 
-    fill_stamp(kompas, doc, c, stamp_cols(SCALE_ISO_TXT))
+    if stamp is not None:
+        stamp(doc)
+    else:
+        fill_stamp(kompas, doc, c, stamp_cols(SCALE_ISO_TXT))
 
     try:
-        doc.SaveAs(ISO_PATH)
-        print("  сохранено:", ISO_PATH)
+        doc.SaveAs(path)
+        print("  сохранено:", path)
     except Exception:
         warn("сохранение аксонометрии (закрой старый файл и запусти ещё раз, или сохрани руками)")
 

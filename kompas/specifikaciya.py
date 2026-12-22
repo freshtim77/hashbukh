@@ -3,8 +3,10 @@
 Кондуктор — спецификация в КОМПАС-3D (файл .spw), ГОСТ 2.106 форма 1.
 
 создаёт рядом со скриптом "04.054.000 Кондуктор.spw":
-  Документация  — Сборочный чертеж (04.054.000 СБ)
+  Документация  — Модель сборочной единицы (МСЕ), Сборочный чертеж (СБ)
   Детали        — 1 Корпус, 2 Винт, 3 Зажим
+у каждой детали два листа (чертёж и аксонометрия), поэтому в графе «Формат» стоит «*)»,
+а сами форматы перечислены в «Примечании» — так требует ГОСТ 2.106.
 и заполняет штамп. позиции те же, что на сборочном чертеже (берутся из sborka_drawing.py).
 
 рядом должны лежать остальные скрипты кондуктора: korpus.py, vint.py, zazhim.py, sborka.py,
@@ -21,6 +23,7 @@ import traceback
 
 import korpus
 import korpus_drawings as K
+import oform7 as O
 import sborka as S
 import sborka_drawing as D
 import vint
@@ -32,16 +35,19 @@ FILE = "{} {}".format(S.ASM_MARKING, S.ASM_NAME)
 # ================= содержание =================
 DOCS, PARTS = "Документация", "Детали"
 SECTIONS = {DOCS: 5, PARTS: 20}          # номера разделов в стандартном стиле; ниже сверяются с самим стилем
-# раздел, формат, позиция, обозначение, наименование, количество
-ROWS = [(DOCS, "А3", "", D.MARKING, D.DOC_TYPE, "")] + sorted([
-    (PARTS, "А3", str(D.POS_KORPUS), korpus.MARKING, korpus.NAME, "1"),
-    (PARTS, "А4", str(D.POS_VINT), vint.MARKING, vint.NAME, "1"),
-    (PARTS, "А4", str(D.POS_ZAZHIM), zazhim.MARKING, zazhim.NAME, "1"),
+# раздел, формат, позиция, обозначение, наименование, количество, примечание
+ROWS = [
+    (DOCS, "А4", "", D.ISO_MARKING, D.ISO_TYPE, "", ""),
+    (DOCS, "А3", "", D.MARKING, D.DOC_TYPE, "", ""),
+] + sorted([
+    (PARTS, "*)", str(D.POS_KORPUS), korpus.MARKING, korpus.NAME, "1", "*) А3, А4"),
+    (PARTS, "*)", str(D.POS_VINT), vint.MARKING, vint.NAME, "1", "*) А4, А4"),
+    (PARTS, "*)", str(D.POS_ZAZHIM), zazhim.MARKING, zazhim.NAME, "1", "*) А4, А4"),
 ], key=lambda r: int(r[2]))
 STAMP = {1: S.ASM_NAME, 2: S.ASM_MARKING, 9: K.GROUP, 110: K.DEVELOPER, 111: K.CHECKER}
 
 # типы колонок (ksSpecificationColumnTypeEnum)
-C_FORMAT, C_POS, C_MARK, C_NAME, C_COUNT = 1, 3, 4, 5, 6
+C_FORMAT, C_POS, C_MARK, C_NAME, C_COUNT, C_NOTE = COLUMNS = (1, 3, 4, 5, 6, 7)
 
 # графы бланка по ГОСТ 2.106, форма 1 (ширина в мм) — только для запасного варианта линиями
 GRID = [("Формат", 6), ("Зона", 6), ("Поз.", 8), ("Обозначение", 70), ("Наименование", 63), ("Кол.", 10),
@@ -62,8 +68,7 @@ def last_error():
 
 def cells(row):
     """что писать в колонки: [(тип колонки, текст), ...] — пустые пропускаем."""
-    _, fmt, pos, mark, name, count = row
-    return [(t, s) for t, s in ((C_FORMAT, fmt), (C_POS, pos), (C_MARK, mark), (C_NAME, name), (C_COUNT, count)) if s]
+    return [(t, s) for t, s in zip(COLUMNS, row[1:]) if s]
 
 
 # ---------- способ 1: API7 ----------
@@ -138,9 +143,9 @@ def read_back(api7, doc):
     for i in range(base.Count):
         so = spc_object(api7, base.Item(i))
         line = {}
-        for typ in (C_FORMAT, C_POS, C_MARK, C_NAME, C_COUNT):
+        for typ in COLUMNS:
             try:
-                line[typ] = str(so.Columns.Column(typ, 1, 0).Text.Str or "").strip()
+                line[typ] = " ".join(str(so.Columns.Column(typ, 1, 0).Text.Str or "").split())   # перенос = пробел
             except Exception:
                 line[typ] = ""
         got.append(line)
@@ -155,7 +160,7 @@ def check(api7, doc):
         return
     print("  в спецификации:")
     for line in got.values():
-        print("    {:3} {:2} {:15} {:18} {}".format(*[line[t] for t in (C_FORMAT, C_POS, C_MARK, C_NAME, C_COUNT)]))
+        print("    {:3} {:2} {:15} {:25} {:2} {}".format(*[line[t] for t in COLUMNS]))
     for row in ROWS:
         line = got.get(row[4])
         if line is None:
@@ -186,10 +191,11 @@ def draw_table(d2, x0, top, bottom):
             d2.ksText(x + max(0.8, (w - len(title) * 2.3) / 2), top - HEAD_H / 2 - 1.7, 0, 3.5, 1, 0, title)
 
     def put(line, col, s, h=5.0):
-        d2.ksText(xs[col] + 0.8, y - line * ROW_H + 1.6, 0, h, 1, 0, s)
+        narrow = min(1.0, (GRID[col][1] - 1.6) / O.text_w(s, h))     # длинное сужаем, чтобы не вылезло за графу
+        d2.ksText(xs[col] + 0.8, y - line * ROW_H + 1.6, 0, h, narrow, 0, s)
 
     line, section = 0, None
-    for sec, fmt, pos, mark, name, count in ROWS:
+    for sec, fmt, pos, mark, name, count, note in ROWS:
         if sec != section:                                # пустая строка, заголовок раздела, пустая строка
             section = sec
             line += 2
@@ -198,7 +204,7 @@ def draw_table(d2, x0, top, bottom):
             d2.ksLineSeg(tx, ty + 1.0, tx + len(sec) * 3.0, ty + 1.0, 2)
             line += 1
         line += 1
-        for col, s, h in ((0, fmt, 3.5), (2, pos, 5.0), (3, mark, 5.0), (4, name, 5.0), (5, count, 5.0)):
+        for col, s, h in ((0, fmt, 3.5), (2, pos, 5.0), (3, mark, 5.0), (4, name, 5.0), (5, count, 5.0), (6, note, 3.5)):
             if s:
                 put(line, col, s, h)
 
