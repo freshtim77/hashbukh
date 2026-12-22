@@ -163,6 +163,7 @@ def slot_front(d2):
     d2.ksLineSeg(X2, HY - RS, X2, HY + RS, 1)
     d2.ksLineSeg(XC5, HY - R5, XC5, HY + R5, 1)
     d2.ksLineSeg(XCB, HY - R10, XCB, HY + R10, 1)
+    d2.ksLineSeg(L, HY - R10, L, HY + R10, 1)    # край Ø10 на правом торце
 
 
 def front_view(d2, T=None):
@@ -185,6 +186,7 @@ def front_view(d2, T=None):
     d2.ksLineSeg(XM, AY - RM_MAJ, XM, AY + RM_MAJ, 1)   # граница резьбы M8
     d2.ksLineSeg(XM, AY - RM_MAJ, L, AY - RM_MAJ, 2)    # наружный диаметр M8 — тонкая
     d2.ksLineSeg(XM, AY + RM_MAJ, L, AY + RM_MAJ, 2)
+    d2.ksLineSeg(L, AY - RM, L, AY + RM, 1)      # край M8 на правом торце
     slot_front(d2)
 
     # осевые
@@ -242,6 +244,7 @@ def m6_walls(c):
 
 def m6_lines(d2, c):
     """видимые кромки и резьба внутри ступенчатого отверстия M6 на оси c."""
+    d2.ksLineSeg(c - RCB, TOP, c + RCB, TOP, 1)                 # край цековки на верху пластины
     d2.ksLineSeg(c - RCL, TOP - HCB, c + RCL, TOP - HCB, 1)     # дно цековки
     d2.ksLineSeg(c - RCL, BODY_H, c + RCL, BODY_H, 1)           # стык с корпусом, он же верх фаски
     d2.ksLineSeg(c - 2.5, BODY_H - CH6, c + 2.5, BODY_H - CH6, 1)
@@ -261,13 +264,11 @@ def left_view(d2, T=None):
     d2.ksLineSeg(W, BASE_H, W, TOP, 1)
     d2.ksLineSeg(-W, STEP_H, W, STEP_H, 1)        # верх уступа
     d2.ksLineSeg(ZR, AY, ZR, STEP_H, 1)           # стенка выборки под зажим, касается Ø20
-    # стык пластины с корпусом и верх пластины — с разрывами у отверстий
+    # стык пластины с корпусом и верх пластины — сплошные: за разрезом видна дальняя стенка отверстий
+    # (кусок над M6 рисует m6_lines)
     for y, r6 in ((BODY_H, RCL), (TOP, RCB)):
-        z = -W
-        for a, b in ((m6 - r6, m6 + r6), (d5 - 2.5, d5 + 2.5)):
-            d2.ksLineSeg(z, y, a, y, 1)
-            z = b
-        d2.ksLineSeg(z, y, W, y, 1)
+        d2.ksLineSeg(-W, y, m6 - r6, y, 1)
+        d2.ksLineSeg(m6 + r6, y, W, y, 1)
     # расточка Ø20, в глубине — резьба M8
     d2.ksCircle(0, AY, RB, 1)
     d2.ksCircle(0, AY, RM, 1)

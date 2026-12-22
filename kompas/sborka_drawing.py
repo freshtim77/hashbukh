@@ -97,6 +97,9 @@ def front_view(d2, T=None):
     x28 = CL_X0 + 28
     d2.ksLineSeg(x28, AY + 4, x28, AY + 7, 1)       # переход к расточке Ø14 (видимые кромки)
     d2.ksLineSeg(x28, AY - 7, x28, AY - 4, 1)
+    for sgn in (1, -1):
+        d2.ksLineSeg(CL_X0 + 43, AY + sgn * 4, CL_X0 + 43, AY + sgn * 7, 1)     # край расточки Ø14
+        d2.ksLineSeg(50, AY + sgn * 3, 50, AY + sgn * 4, 1)                     # край M8 в корпусе
 
     # ---- винт (поз. 3): нерассечённый, головка — местный разрез с выточкой ----
     # контур: верх и низ отдельно (торец головки не замыкаем — там выточка, она в местном разрезе)
@@ -111,7 +114,7 @@ def front_view(d2, T=None):
     d2.ksLineSeg(vx(0), AY - 3.4, vx(44), AY - 3.4, 2)
     d2.ksLineSeg(vx(44), AY - 4, vx(44), AY + 4, 1)
     # головка: верхняя половина — вид с косым рифлением, нижняя — местный разрез (видна выточка Ø22 x 5)
-    d2.ksLineSeg(vx(80), AY, vx(80), AY + 11, 1)    # торец головки (в виде выточка не видна)
+    d2.ksLineSeg(vx(80), AY - 11, vx(80), AY + 11, 1)    # торец головки, снизу — край выточки
     d2.ksLineSeg(vx(79), AY, vx(79), AY + 13, 1)    # кромка фаски
     knurl(d2, vx(79), vx(67), AY, AY + 13)
     xw = vx(68)
@@ -239,9 +242,15 @@ def section_aa(d2, T=None):
         d2.ksLineSeg(x - 2.5, 40, x + 2.5, 40, 1)   # граница цилиндра и конуса сверла
         O.put_axis(T, d2, x, 36, x, 62)
     d2.ksLineSeg(X_D5 - 2.5, 40, X_D5 + 2.5, 40, 1)
+    # кромки отверстий на дальней стенке, за плоскостью разреза: без них куски пластины «висят»
+    for y in (50, 60):
+        d2.ksLineSeg(X_D5 - 2.5, y, X_D5 + 2.5, y, 1)
+    d2.ksLineSeg(4, 50, 8, 50, 1)                   # Ø4: низ, конец зенковки, верх
+    d2.ksLineSeg(4, 58.5, 8, 58.5, 1)
+    d2.ksLineSeg(2.5, 60, 9.5, 60, 1)
     O.put_axis(T, d2, X_D5, 36, X_D5, 62)
     O.put_axis(T, d2, X_EX, 47, X_EX, 62)
-    d2.ksText(18, 66, 0, MARK_H, 1, 0, "А–А")
+    d2.ksText(18, 70, 0, MARK_H, 1, 0, "А–А")
     return []
 
 
@@ -255,10 +264,12 @@ def section_bb(d2, T=None):
     poly(d2, c0, 1)
     poly(d2, [(wr[-1][0], 60), (7.5, 60), (7.5, 50), (10, 50), (10, 44)], 1, closed=False)
     d2.ksLineSeg(10, 50, 16, 50, 1)                 # стык пластины с корпусом (шов)
+    for y in (50, 60):
+        d2.ksLineSeg(4.5, y, 7.5, y, 1)             # кромки Ø3 на дальней стенке
     poly(d2, wb, 2, closed=False)
     poly(d2, wr, 2, closed=False)
     O.put_axis(T, d2, X_EX, 47, X_EX, 63)
-    d2.ksText(0, 66, 0, MARK_H, 1, 0, "Б–Б")
+    d2.ksText(0, 70, 0, MARK_H, 1, 0, "Б–Б")
     return []
 
 
