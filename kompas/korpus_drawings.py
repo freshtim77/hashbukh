@@ -23,7 +23,8 @@ import sys
 import traceback
 
 import oform7 as O
-from korpus import MARKING          # обозначение — одно на все скрипты, меняется в korpus.py
+# обозначение и размеры отверстий пластины — одни на все скрипты, меняются в korpus.py
+from korpus import CB_D, CB_H, CL_D, D_BIG, D_SMALL, M6_DEPTH, M6_THREAD, MARKING
 
 # ================= размеры (как в korpus.py) =================
 L = 50.0                       # длина основания и пластины
@@ -48,12 +49,14 @@ XC5 = XCB - (R10 - R5)         # конец Ø5 (переход к Ø10 под 4
 ROW = 15.0
 X_M6, X_D5 = (19.0, 41.0), 30.0
 X_EX, Z_SMALL = 6.0, 6.5
-V_BOT = 40.0                   # дно вертикальных отверстий
+V_BOT = 40.0                   # дно отверстий Ø5
 TIP = 2.5 / math.tan(math.radians(59))
-M6_END = 42.0                  # граница резьбы M6 (в корпусе, 8 мм)
+M6_BOT = BODY_H - M6_DEPTH     # дно сверления под M6
+M6_END = BODY_H - M6_THREAD    # граница резьбы M6
 CH6 = 1.0                      # фаска 1x45 на M6 (карандашная пометка на листе)
 # пластина (снята по фоткам и по ручной СБ): над M6 — ступенчатые отверстия, слева скруглённые углы
-RCB, HCB, RCL = 4.5, 6.0, 3.5  # цековка Ø9 глубиной 6, дальше Ø7
+RCB, HCB, RCL = CB_D / 2, CB_H, CL_D / 2   # цековка Ø11 глубиной 6, дальше Ø7
+R_BIG, R_SMALL = D_BIG / 2, D_SMALL / 2    # отверстия под втулки
 RP = 5.0                       # радиус двух левых углов пластины
 
 # ================= штамп =================
@@ -63,11 +66,11 @@ SCALE_TXT = "1:1"
 DEVELOPER = "Овчаренко Т.Д."
 CHECKER = "Савченко Н.В."
 GROUP = "Гр. 2210"
-MASS = "0,83"                  # кг, посчитано по размерам, плотность 7,85 г/см3
+MASS = "0,82"                  # кг, посчитано по размерам, плотность 7,85 г/см3
 SPEC_ROUGH = "Ra 6,3"          # правый верхний угол, одна на всю деталь. НА ЛИСТЕ КОРПУСА ЕГО НЕТ,
                                # взято с листа зажима; не нужно — поставь SPEC_ROUGH = ""
 TT = ["Общие допуски по ГОСТ 30893.1: H14, h14, ±IT14/2.",      # типовой пункт, на листе его не было
-      "Отверстия M6: глубина резьбы 8, сверления 10, фаска 1×45°."]
+      "Отверстия M6: глубина резьбы {:g}, сверления {:g}, фаска 1×45°.".format(M6_THREAD, M6_DEPTH)]
 
 # ================= компоновка (мм листа, А3 горизонтальный — как твой лист) =================
 FX, FY = 90.0, 188.0           # фронтальный разрез: точка x=0, y=0 детали
@@ -92,6 +95,11 @@ problems = []
 def warn(what):
     problems.append(what)
     print("  ! не получилось:", what)
+
+
+def num(v):
+    """число для надписи: 7.1 -> «7,1», 5.0 -> «5»."""
+    return "{:g}".format(v).replace(".", ",")
 
 
 # ---------------------------------------------------------------------------
@@ -217,19 +225,28 @@ def wave_z(z0, y, amp=0.6, period=6.0):
     return z0 + amp * math.sin(2 * math.pi * y / period)
 
 
-def local_cut(d2, zc, half, plate_l, plate_r, hole):
-    """местный разрез вокруг вертикального отверстия (ось z=zc) от y=37 до верха пластины.
+def local_cut(d2, zc, zl, zr, plate_l, plate_r, hole, y0=37.0, bot=V_BOT, edge=None):
+    """местный разрез вокруг вертикального отверстия (ось z=zc) от y0 до верха пластины,
+    линии обрыва — около z=zl и z=zr.
     plate_l / plate_r — стенки отверстия в пластине слева и справа, сверху вниз;
-    hole — контур отверстия в корпусе справа налево, от стыка до стыка."""
-    wl_lo, wl_hi = wave_v(zc - half, 37, BODY_H), wave_v(zc - half, BODY_H, TOP)
-    wr_lo, wr_hi = wave_v(zc + half, 37, BODY_H), wave_v(zc + half, BODY_H, TOP)
-    wb = wave_h(37, zc - half, zc + half)
-    hatch(d2, [wl_hi + plate_l, wr_hi + plate_r, wl_lo[::-1] + wb[1:] + wr_lo[1:] + hole])
+    hole — контур отверстия в корпусе справа налево, от стыка до стыка; bot — дно сверления;
+    edge=(z, y1, y2) — выше y2 обрыва слева нет, разрез идёт до контура z (рядом с ним волну не втиснуть)."""
+    wr_lo, wr_hi = wave_v(zr, y0, BODY_H), wave_v(zr, BODY_H, TOP)
+    if edge:
+        z, y1, y2 = edge
+        wl_lo = wave_v(zl, y0, y1) + [(z, y2)]
+        wl_hi, left_lo, left_hi = [], wl_lo + [(z, BODY_H)], [(z, BODY_H), (z, TOP)]
+    else:
+        wl_lo, wl_hi = wave_v(zl, y0, BODY_H), wave_v(zl, BODY_H, TOP)
+        left_lo, left_hi = wl_lo, wl_hi
+    wb = wave_h(y0, zl, zr)
+    wb[0], wb[-1] = wl_lo[0], wr_lo[0]                         # углы обрыва — без щелей
+    hatch(d2, [left_hi + plate_l, wr_hi + plate_r, left_lo[::-1] + wb[1:] + wr_lo[1:] + hole])
     for pts in (wl_lo, wl_hi, wr_lo, wr_hi, wb):
         poly(d2, pts, 2, closed=False)
     for pts in (plate_l, plate_r, hole):
         poly(d2, pts, 1, closed=False)
-    d2.ksLineSeg(zc - 2.5, V_BOT, zc + 2.5, V_BOT, 1)          # кромка дна сверления
+    d2.ksLineSeg(zc - 2.5, bot, zc + 2.5, bot, 1)              # кромка дна сверления
 
 
 def m6_walls(c):
@@ -237,7 +254,7 @@ def m6_walls(c):
     def side(k):
         return [(c + k * RCB, TOP), (c + k * RCB, TOP - HCB), (c + k * RCL, TOP - HCB), (c + k * RCL, BODY_H)]
     r = 2.5
-    hole = [(c + RCL, BODY_H), (c + r, BODY_H - CH6), (c + r, V_BOT), (c, V_BOT - TIP), (c - r, V_BOT),
+    hole = [(c + RCL, BODY_H), (c + r, BODY_H - CH6), (c + r, M6_BOT), (c, M6_BOT - TIP), (c - r, M6_BOT),
             (c - r, BODY_H - CH6), (c - RCL, BODY_H)]
     return side(-1), side(1), hole
 
@@ -256,13 +273,15 @@ def m6_lines(d2, c):
 def left_view(d2, T=None):
     """вид слева: горизонталь = z (вправо — к нам), вертикаль = y. местные разрезы у отверстий."""
     m6, d5 = -ROW, ROW
-    h6, h5 = 6.2, 5.5                              # полуширина местных разрезов
+    zl6, zr6, y6 = m6 - 5.2, m6 + 7.0, 33.5        # обрывы местного разреза у M6: слева, справа, снизу
+    zl5, zr5 = d5 - 5.5, d5 + 5.5                  # и у Ø5
     # основание с пазом. между z=0 и z=22 линии на y=10 нет: там корпус заподлицо с торцом основания
     poly(d2, [(0, BASE_H), (-ZB, BASE_H), (-ZB, 0), (-GB, 0), (-GT, GH), (GT, GH), (GB, 0),
               (ZF, 0), (ZF, BASE_H), (W, BASE_H)], closed=False)
     d2.ksLineSeg(-W, BASE_H, -W, TOP, 1)
     d2.ksLineSeg(W, BASE_H, W, TOP, 1)
-    d2.ksLineSeg(-W, STEP_H, W, STEP_H, 1)        # верх уступа
+    d2.ksLineSeg(-W, STEP_H, wave_z(zl6, STEP_H), STEP_H, 1)      # верх уступа (на местном разрезе его нет)
+    d2.ksLineSeg(wave_z(zr6, STEP_H), STEP_H, W, STEP_H, 1)
     d2.ksLineSeg(ZR, AY, ZR, STEP_H, 1)           # стенка выборки под зажим, касается Ø20
     # стык пластины с корпусом и верх пластины — сплошные: за разрезом видна дальняя стенка отверстий
     # (кусок над M6 рисует m6_lines)
@@ -277,17 +296,16 @@ def left_view(d2, T=None):
     d2.ksCircle(0, HY, R5, 1)
     zh = math.sqrt(R5 ** 2 - RS ** 2)
     for y in (HY - RS, HY + RS):
-        for a, b in ((-W, wave_z(m6 - h6, y)), (wave_z(m6 + h6, y), -zh),
-                     (zh, wave_z(d5 - h5, y)), (wave_z(d5 + h5, y), W)):
+        for a, b in ((-W, wave_z(zl6, y)), (wave_z(zr6, y), -zh), (zh, wave_z(zl5, y)), (wave_z(zr5, y), W)):
             d2.ksLineSeg(a, y, b, y, 1)
 
-    # местный разрез у M6: в пластине Ø9/Ø7, резьба в корпусе
-    local_cut(d2, m6, h6, *m6_walls(m6))
+    # местный разрез у M6: в пластине Ø11/Ø7, резьба в корпусе. сверху доходит до края пластины
+    local_cut(d2, m6, zl6, zr6, *m6_walls(m6), y0=y6, bot=M6_BOT, edge=(-W, 43.5, 46.5))
     m6_lines(d2, m6)
-    O.put_axis(T, d2, m6, V_BOT - TIP - 1.5, m6, TOP + 3)
+    O.put_axis(T, d2, m6, M6_BOT - TIP - 1.5, m6, TOP + 3)
     # местный разрез у Ø5
     r = 2.5
-    local_cut(d2, d5, h5, [(d5 - r, TOP), (d5 - r, BODY_H)], [(d5 + r, TOP), (d5 + r, BODY_H)],
+    local_cut(d2, d5, zl5, zr5, [(d5 - r, TOP), (d5 - r, BODY_H)], [(d5 + r, TOP), (d5 + r, BODY_H)],
               [(d5 + r, BODY_H), (d5 + r, V_BOT), (d5, V_BOT - TIP), (d5 - r, V_BOT), (d5 - r, BODY_H)])
     O.put_axis(T, d2, d5, V_BOT - TIP - 1.5, d5, TOP + 3)
 
@@ -316,8 +334,9 @@ def left_view(d2, T=None):
     ]
 
 
-def top_geometry(d2, T=None):
-    """основание и пластина с отверстиями сверху (вверх на листе — назад). общее для детали и сборки."""
+def top_geometry(d2, T=None, screws=None):
+    """основание и пластина с отверстиями сверху (вверх на листе — назад). общее для детали и сборки:
+    screws(d2, x, vy) — нарисовать винт поверх отверстия M6 вместо пустого отверстия."""
     poly(d2, [(0, -ZF), (L, -ZF), (L, ZB), (0, ZB)])         # основание 50 x 70
     # пластина 50 x 44, левые углы скруглены
     d2.ksLineSeg(0, -W, L, -W, 1)       # к нам: под скруглением видна кромка корпуса, он тут заподлицо с x=0
@@ -326,19 +345,22 @@ def top_geometry(d2, T=None):
     arc3(d2, RP, -W + RP, RP, 180, 270)
 
     for vy in (ROW, -ROW):
-        for x in X_M6:                                        # цековка Ø9, отв. Ø7, в глубине M6
-            for r in (RCB, RCL, 2.5):
-                d2.ksCircle(x, vy, r, 1)
-            thread_arc(d2, x, vy, 3.0)
-            O.put_centre(T, d2, x, vy, 6.0)
+        for x in X_M6:                                        # цековка Ø11, отв. Ø7, в глубине M6
+            d2.ksCircle(x, vy, RCB, 1)
+            if screws:
+                screws(d2, x, vy)
+            else:
+                d2.ksCircle(x, vy, RCL, 1)
+                d2.ksCircle(x, vy, 2.5, 1)
+                thread_arc(d2, x, vy, 3.0)
+            O.put_centre(T, d2, x, vy, 6.4)
         d2.ksCircle(X_D5, vy, 2.5, 1)                         # Ø5
         O.put_centre(T, d2, X_D5, vy, 4.5)
-        d2.ksCircle(X_EX, vy, 2.0, 1)                         # Ø4 с зенковкой Ø7
-        d2.ksCircle(X_EX, vy, 3.5, 1)
-        O.put_centre(T, d2, X_EX, vy, 5.0)
-    for vy in (Z_SMALL, -Z_SMALL):                            # Ø3
-        d2.ksCircle(X_EX, vy, 1.5, 1)
-        O.put_centre(T, d2, X_EX, vy, 3.0)
+        d2.ksCircle(X_EX, vy, R_BIG, 1)                       # под втулки
+        O.put_centre(T, d2, X_EX, vy, 4.9)
+    for vy in (Z_SMALL, -Z_SMALL):
+        d2.ksCircle(X_EX, vy, R_SMALL, 1)
+        O.put_centre(T, d2, X_EX, vy, 3.4)
 
 
 def top_view(d2, T=None):
@@ -361,12 +383,13 @@ def top_leaders(d2, T=None):
     def on_circle(x, y, r, ang):
         return x + r * math.cos(math.radians(ang)), y + r * math.sin(math.radians(ang))
 
-    px, py = on_circle(X_EX, ROW, 3.5, 100)                   # Ø4 с зенковкой — вверх и влево
-    O.put_leader(T, d2, px, py, 2.0, ZB + 16, "Ø4 2 отв.", "зенковка 1,5×45°", right=False)
+    px, py = on_circle(X_EX, ROW, R_BIG, 100)                 # под большую втулку — вверх и влево
+    O.put_leader(T, d2, px, py, 2.0, ZB + 16, "Ø{}H7 2 отв.".format(num(D_BIG)), right=False)
     px, py = on_circle(X_M6[1], ROW, RCB, 70)                 # ступенчатые под M6 — вверх и вправо
-    O.put_leader(T, d2, px, py, 52.0, ZB + 16, "Ø7 4 отв.", "цековка Ø9, глубина 6")
-    px, py = on_circle(X_EX, -Z_SMALL, 1.5, 0)                # Ø3 — между рядами, там пусто
-    O.put_leader(T, d2, px, py, 13.0, -7.4, "Ø3 2 отв.")
+    O.put_leader(T, d2, px, py, 52.0, ZB + 16, "Ø{} 4 отв.".format(num(CL_D)),
+                 "цековка Ø{}, глубина {}".format(num(CB_D), num(CB_H)))
+    px, py = on_circle(X_EX, -Z_SMALL, R_SMALL, 0)            # под малую — между рядами, там пусто
+    O.put_leader(T, d2, px, py, 13.0, -7.4, "Ø{}H7 2 отв.".format(num(D_SMALL)))
     O.put_radius(T, d2, RP, -W + RP, RP, 225, (-9.0, -28.0), under="2 места", right=False)
 
 

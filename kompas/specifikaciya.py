@@ -5,12 +5,13 @@
 создаёт рядом со скриптом "04.054.000 Кондуктор.spw":
   Документация  — Модель сборочной единицы (МСЕ), Сборочный чертеж (СБ)
   Детали        — 1 Корпус, 2 Винт, 3 Зажим
+  Стандартные изделия — 4 винт М6×12, 5 и 6 кондукторные втулки (standart.py)
 у каждой детали два листа (чертёж и аксонометрия), поэтому в графе «Формат» стоит «*)»,
 а сами форматы перечислены в «Примечании» — так требует ГОСТ 2.106.
 и заполняет штамп. позиции те же, что на сборочном чертеже (берутся из sborka_drawing.py).
 
 рядом должны лежать остальные скрипты кондуктора: korpus.py, vint.py, zazhim.py, sborka.py,
-korpus_drawings.py, sborka_drawing.py, oform7.py — из них берутся обозначения и названия.
+standart.py, korpus_drawings.py, sborka_drawing.py, oform7.py — из них берутся обозначения и названия.
 
 штамп и рамка в спецификации видны только в режиме «Разметка страниц» (Вид → Разметка страниц).
 
@@ -26,6 +27,7 @@ import korpus_drawings as K
 import oform7 as O
 import sborka as S
 import sborka_drawing as D
+import standart as N
 import vint
 import zazhim
 
@@ -33,8 +35,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FILE = "{} {}".format(S.ASM_MARKING, S.ASM_NAME)
 
 # ================= содержание =================
-DOCS, PARTS = "Документация", "Детали"
-SECTIONS = {DOCS: 5, PARTS: 20}          # номера разделов в стандартном стиле; ниже сверяются с самим стилем
+DOCS, PARTS, STD = "Документация", "Детали", "Стандартные изделия"
+SECTIONS = {DOCS: 5, PARTS: 20, STD: 25}          # номера разделов в стандартном стиле; ниже сверяются с самим стилем
 # раздел, формат, позиция, обозначение, наименование, количество, примечание
 ROWS = [
     (DOCS, "А4", "", D.ISO_MARKING, D.ISO_TYPE, "", ""),
@@ -43,7 +45,10 @@ ROWS = [
     (PARTS, "*)", str(D.POS_KORPUS), korpus.MARKING, korpus.NAME, "1", "*) А3, А4"),
     (PARTS, "*)", str(D.POS_VINT), vint.MARKING, vint.NAME, "1", "*) А4, А4"),
     (PARTS, "*)", str(D.POS_ZAZHIM), zazhim.MARKING, zazhim.NAME, "1", "*) А4, А4"),
-], key=lambda r: int(r[2]))
+], key=lambda r: int(r[2])) + [
+    (STD, "", str(pos), "", item.name, str(item.count), "")
+    for pos, item in ((D.POS_SCREW, N.VINT), (D.POS_BUSH_SMALL, N.BUSH_SMALL), (D.POS_BUSH_BIG, N.BUSH_BIG))
+]
 STAMP = {1: S.ASM_NAME, 2: S.ASM_MARKING, 9: K.GROUP, 110: K.DEVELOPER, 111: K.CHECKER}
 
 # типы колонок (ksSpecificationColumnTypeEnum)
@@ -204,9 +209,16 @@ def draw_table(d2, x0, top, bottom):
             d2.ksLineSeg(tx, ty + 1.0, tx + len(sec) * 3.0, ty + 1.0, 2)
             line += 1
         line += 1
+        tail = ""
+        if " ГОСТ " in name and O.text_w(name) > GRID[4][1]:
+            name, tail = name.split(" ГОСТ ")
+            tail = "ГОСТ " + tail
         for col, s, h in ((0, fmt, 3.5), (2, pos, 5.0), (3, mark, 5.0), (4, name, 5.0), (5, count, 5.0), (6, note, 3.5)):
             if s:
                 put(line, col, s, h)
+        if tail:                                          # «ГОСТ ...» не влез — на следующую строку
+            line += 1
+            put(line, 4, tail, 5.0)
 
 
 def drawn_variant(kompas, app, api7, c):
