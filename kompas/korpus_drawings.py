@@ -3,7 +3,7 @@
 Корпус (с приваренной пластиной) — чертежи в КОМПАС-3D v24.
 
 создаёт рядом со скриптом:
-  1) "<обозначение> Корпус.cdw"               — А4, М 1:1: фронтальный разрез, вид сверху,
+  1) "<обозначение> Корпус.cdw"               — А3, М 1:1: фронтальный разрез, вид сверху,
                                                  вид слева с местными разрезами, размеры, шероховатость,
                                                  технические требования, штамп
   2) "<обозначение> Корпус - аксонометрия.cdw" — изометрия из модели с осями x, y, z
@@ -27,10 +27,12 @@ import oform7 as O
 # ================= размеры (как в korpus.py) =================
 L = 50.0                       # длина основания и пластины
 BASE_H = 10.0
-ZB, ZF = 33.0, 37.0            # основание: назад / вперёд от оси (всего 70)
+ZB, ZF = 35.0, 35.0            # основание симметрично оси: 13 + 44 + 13 = 70
 GB, GT, GH = 22.0, 16.0, 6.0   # паз: полуширина низа, полуширина верха, глубина
 W = 22.0                       # полуширина корпуса и пластины (44)
-X0, XS = 5.0, 10.0             # начало корпуса, уступ
+X0, XS = 5.0, 10.0             # дно выборки под зажим, начало верхней части корпуса
+ZR = 10.0                      # выборка под зажим идёт от z=-22 до z=+10; правее (к нам) корпус
+                               # заподлицо с торцом основания, x=0 (вертикаль от уступа к Ø20 на виде слева)
 STEP_H, BODY_H, TOP = 35.0, 50.0, 60.0
 AY = 20.0                      # ось расточки
 RB = 10.0                      # Ø20
@@ -38,16 +40,20 @@ XB = 37.0                      # конец Ø20 (5 + 32)
 XM = 46.0                      # начало M8 (50 - 4)
 RM, RM_MAJ = 3.4, 4.0          # M8: отверстие 6,8 / наружный 8
 HY = 40.0                      # ось отверстия Ø5
-R2, R5, R10 = 1.0, 2.5, 5.0
-X2 = 13.0                      # конец Ø2 (10 + 3)
-XC5 = 41.5                     # конец Ø5 (конус к Ø10)
+R5, R10 = 2.5, 5.0             # Ø5 насквозь, Ø10 справа
+RS, X2 = 1.0, 13.0             # сквозной поперёк паз 2x3: полуширина и дно (10 + 3)
 XCB = 43.0                     # начало Ø10 (50 - 7)
+XC5 = XCB - (R10 - R5)         # конец Ø5 (переход к Ø10 под 45°, как на листе)
 ROW = 15.0
 X_M6, X_D5 = (19.0, 41.0), 30.0
 X_EX, Z_SMALL = 6.0, 6.5
 V_BOT = 40.0                   # дно вертикальных отверстий
 TIP = 2.5 / math.tan(math.radians(59))
-M6_END = 42.0                  # граница резьбы M6 (длина 18)
+M6_END = 42.0                  # граница резьбы M6 (в корпусе, 8 мм)
+CH6 = 1.0                      # фаска 1x45 на M6 (карандашная пометка на листе)
+# пластина (снята по фоткам и по ручной СБ): над M6 — ступенчатые отверстия, слева скруглённые углы
+RCB, HCB, RCL = 4.5, 6.0, 3.5  # цековка Ø9 глубиной 6, дальше Ø7
+RP = 5.0                       # радиус двух левых углов пластины
 
 # ================= штамп =================
 NAME = "Корпус"
@@ -60,14 +66,14 @@ GROUP = "Гр. 2210"
 MASS = "0,83"                  # кг, посчитано по размерам, плотность 7,85 г/см3
 SPEC_ROUGH = "Ra 6,3"          # правый верхний угол, одна на всю деталь. НА ЛИСТЕ КОРПУСА ЕГО НЕТ,
                                # взято с листа зажима; не нужно — поставь SPEC_ROUGH = ""
-TT = ["Общие допуски по ГОСТ 30893.1: H14, h14, ±IT14/2."]   # типовой пункт, на листе его не было
+TT = ["Общие допуски по ГОСТ 30893.1: H14, h14, ±IT14/2.",      # типовой пункт, на листе его не было
+      "Фаска резьбовых отверстий M6 – 1×45°."]
 
-# ================= компоновка (мм листа, А4 вертикальный) =================
-FX, FY = 38.0, 200.0           # фронтальный разрез: точка x=0, y=0 детали
-LX, LY = 146.0, 200.0          # вид слева: ось детали (z=0), низ (y=0)
-TX, TY = 38.0, 125.0           # вид сверху: x=0, ось детали (z=0)
+# ================= компоновка (мм листа, А3 горизонтальный — как твой лист) =================
+FX, FY = 90.0, 188.0           # фронтальный разрез: точка x=0, y=0 детали
+LX, LY = 295.0, 188.0          # вид слева: ось детали (z=0), низ (y=0)
+TX, TY = 90.0, 96.0            # вид сверху: x=0, ось детали (z=0)
 SCALE = 1.0
-LEFT_HOLE_LIKE_HAND = True     # на виде слева рисовать Ø5 (как у тебя на чертеже), а не Ø2
 
 ISO_X, ISO_Y = 95.0, 150.0     # привязка изометрии (начало координат модели), мм листа
 ISO_SCALE = 1.0
@@ -142,14 +148,29 @@ def thread_arc(d2, x, y, r):
 H, V = "H", "V"
 
 
+def arc3(d2, xc, yc, r, a0, a1, style=1):
+    """дуга окружности от угла a0 до a1 (градусы, против часовой)."""
+    p = [(xc + r * math.cos(math.radians(a)), yc + r * math.sin(math.radians(a))) for a in (a0, (a0 + a1) / 2, a1)]
+    d2.ksArcBy3Points(p[0][0], p[0][1], p[1][0], p[1][1], p[2][0], p[2][1], style)
+
+
+def slot_front(d2):
+    """то, что видно за плоскостью z=0 в отверстии Ø5 у уступа: устье отверстия и паз 2x3 в его стенке."""
+    d2.ksLineSeg(XS, HY - R5, XS, HY - RS, 1)
+    d2.ksLineSeg(XS, HY + RS, XS, HY + R5, 1)
+    d2.ksLineSeg(XS, HY - RS, X2, HY - RS, 1)
+    d2.ksLineSeg(XS, HY + RS, X2, HY + RS, 1)
+    d2.ksLineSeg(X2, HY - RS, X2, HY + RS, 1)
+    d2.ksLineSeg(XC5, HY - R5, XC5, HY + R5, 1)
+    d2.ksLineSeg(XCB, HY - R10, XCB, HY + R10, 1)
+
+
 def front_view(d2, T=None):
     """фронтальный разрез по оси расточки (плоскость z=0). x вправо, y вверх."""
     L1 = [(0, GH), (L, GH), (L, AY - RM), (XM, AY - RM), (XB, AY - RB), (0, AY - RB)]
     M = [(X0, AY + RB), (XB, AY + RB), (XM, AY + RM), (L, AY + RM), (L, HY - R10),
-         (XCB, HY - R10), (XC5, HY - R5), (X2, HY - R5), (X2, HY - R2), (XS, HY - R2),
-         (XS, STEP_H), (X0, STEP_H)]
-    U = [(XS, HY + R2), (X2, HY + R2), (X2, HY + R5), (XC5, HY + R5), (XCB, HY + R10),
-         (L, HY + R10), (L, BODY_H), (XS, BODY_H)]
+         (XCB, HY - R10), (XC5, HY - R5), (XS, HY - R5), (XS, STEP_H), (X0, STEP_H)]
+    U = [(XS, HY + R5), (XC5, HY + R5), (XCB, HY + R10), (L, HY + R10), (L, BODY_H), (XS, BODY_H)]
     P = [(0, BODY_H), (L, BODY_H), (L, TOP), (0, TOP)]
     hatch(d2, [L1, M, U, P])
     for pts in (L1, M, U, P):               # контуры сечения (граница штриховки сама не рисуется)
@@ -159,173 +180,191 @@ def front_view(d2, T=None):
     d2.ksLineSeg(0, 0, L, 0, 1)            # низ основания (за пазом)
     d2.ksLineSeg(0, 0, 0, GH, 1)
     d2.ksLineSeg(L, 0, L, GH, 1)
-    d2.ksLineSeg(X0, AY - RB, X0, AY + RB, 1)    # кромка расточки на торце
+    d2.ksLineSeg(X0, AY - RB, X0, AY + RB, 1)    # кромка расточки на дне выборки
     d2.ksLineSeg(XB, AY - RB, XB, AY + RB, 1)    # переход Ø20 -> конус
     d2.ksLineSeg(XM, AY - RM_MAJ, XM, AY + RM_MAJ, 1)   # граница резьбы M8
     d2.ksLineSeg(XM, AY - RM_MAJ, L, AY - RM_MAJ, 2)    # наружный диаметр M8 — тонкая
     d2.ksLineSeg(XM, AY + RM_MAJ, L, AY + RM_MAJ, 2)
-    d2.ksLineSeg(XS, HY - R2, XS, HY + R2, 1)
-    d2.ksLineSeg(X2, HY - R5, X2, HY + R5, 1)
-    d2.ksLineSeg(XC5, HY - R5, XC5, HY + R5, 1)
-    d2.ksLineSeg(XCB, HY - R10, XCB, HY + R10, 1)
+    slot_front(d2)
 
     # осевые
-    O.put_axis(T, d2, -3, AY, L + 2, AY)
-    O.put_axis(T, d2, XS - 3, HY, L + 2, HY)
+    O.put_axis(T, d2, -3, AY, L + 3, AY)
+    O.put_axis(T, d2, XS - 3, HY, L + 3, HY)
 
-    dims = [
-        ("3", XS, HY + R2, X2, HY + R2, (XS + X2) / 2, TOP + 7, H, {}),
-        ("7", XCB, HY + R10, L, HY + R10, (XCB + L) / 2, TOP + 7, H, {}),
-        ("Ø2", XS, HY - R2, XS, HY + R2, -4, HY, V, {"diam": True, "beyond": 8}),
-        ("Ø5", X2, HY - R5, X2, HY + R5, -11, HY, V, {"diam": True}),
-        ("Ø20", X0, AY - RB, X0, AY + RB, -11, AY, V, {"diam": True}),
-        ("10 (уступ)", 0, BODY_H, XS, BODY_H, XS / 2, 43.7, H, {}),
-        ("Ø10", L, HY - R10, L, HY + R10, L + 9, HY, V, {"diam": True}),
-        ("M8", L, AY - RM_MAJ, L, AY + RM_MAJ, L + 9, AY, V, {"prefix": "M"}),
-        ("10 (пластина)", L, BODY_H, L, TOP, L + 9, (BODY_H + TOP) / 2, V, {}),
-        ("5", 0, 0, X0, AY - RB, X0 / 2, -8, H, {}),
-        ("32", X0, AY - RB, XB, AY - RB, (X0 + XB) / 2, -8, H, {}),
-        ("4", XM, AY - RM, L, 0, (XM + L) / 2, -8, H, {}),
+    return [
+        # сверху: два ряда, нижний — мелкие, верхний — уступ
+        ("3", XS, HY + RS, X2, HY + RS, X2 + 1, TOP + 10, H, {}),
+        ("7", XCB, HY + R10, L, HY + R10, (XCB + L) / 2, TOP + 10, H, {}),
+        ("10 (уступ)", 0, TOP, XS, BODY_H, XS / 2, TOP + 20, H, {}),
+        # слева
+        ("Ø5", XS, HY - R5, XS, HY + R5, -12, HY, V, {"diam": True}),
+        ("Ø20", X0, AY - RB, X0, AY + RB, -12, AY, V, {"diam": True}),
+        # справа
+        ("10 (пластина)", L, BODY_H, L, TOP, L + 12, (BODY_H + TOP) / 2, V, {}),
+        ("Ø10", L, HY - R10, L, HY + R10, L + 12, HY, V, {"diam": True}),
+        ("M8", L, AY - RM_MAJ, L, AY + RM_MAJ, L + 12, AY, V, {"prefix": "M"}),
+        # снизу
+        ("5", 0, 0, X0, AY - RB, X0 / 2, -12, H, {}),
+        ("32", X0, AY - RB, XB, AY - RB, (X0 + XB) / 2, -12, H, {}),
+        ("4", XM, AY - RM_MAJ, L, 0, L, -12, H, {}),
     ]
-    return dims
+
+
+def wave_z(z0, y, amp=0.6, period=6.0):
+    """где волнистая линия wave_v проходит на высоте y."""
+    return z0 + amp * math.sin(2 * math.pi * y / period)
+
+
+def local_cut(d2, zc, half, plate_l, plate_r, hole):
+    """местный разрез вокруг вертикального отверстия (ось z=zc) от y=37 до верха пластины.
+    plate_l / plate_r — стенки отверстия в пластине слева и справа, сверху вниз;
+    hole — контур отверстия в корпусе справа налево, от стыка до стыка."""
+    wl_lo, wl_hi = wave_v(zc - half, 37, BODY_H), wave_v(zc - half, BODY_H, TOP)
+    wr_lo, wr_hi = wave_v(zc + half, 37, BODY_H), wave_v(zc + half, BODY_H, TOP)
+    wb = wave_h(37, zc - half, zc + half)
+    hatch(d2, [wl_hi + plate_l, wr_hi + plate_r, wl_lo[::-1] + wb[1:] + wr_lo[1:] + hole])
+    for pts in (wl_lo, wl_hi, wr_lo, wr_hi, wb):
+        poly(d2, pts, 2, closed=False)
+    for pts in (plate_l, plate_r, hole):
+        poly(d2, pts, 1, closed=False)
+    d2.ksLineSeg(zc - 2.5, V_BOT, zc + 2.5, V_BOT, 1)          # кромка дна сверления
+
+
+def m6_walls(c):
+    """стенки ступенчатого отверстия под M6 на оси c: (пластина слева, пластина справа, отверстие в корпусе)."""
+    def side(k):
+        return [(c + k * RCB, TOP), (c + k * RCB, TOP - HCB), (c + k * RCL, TOP - HCB), (c + k * RCL, BODY_H)]
+    r = 2.5
+    hole = [(c + RCL, BODY_H), (c + r, BODY_H - CH6), (c + r, V_BOT), (c, V_BOT - TIP), (c - r, V_BOT),
+            (c - r, BODY_H - CH6), (c - RCL, BODY_H)]
+    return side(-1), side(1), hole
+
+
+def m6_lines(d2, c):
+    """видимые кромки и резьба внутри ступенчатого отверстия M6 на оси c."""
+    d2.ksLineSeg(c - RCL, TOP - HCB, c + RCL, TOP - HCB, 1)     # дно цековки
+    d2.ksLineSeg(c - RCL, BODY_H, c + RCL, BODY_H, 1)           # стык с корпусом, он же верх фаски
+    d2.ksLineSeg(c - 2.5, BODY_H - CH6, c + 2.5, BODY_H - CH6, 1)
+    d2.ksLineSeg(c - 3, M6_END, c - 3, BODY_H - CH6 / 2, 2)     # наружный диаметр M6 — тонкая
+    d2.ksLineSeg(c + 3, M6_END, c + 3, BODY_H - CH6 / 2, 2)
+    d2.ksLineSeg(c - 3, M6_END, c + 3, M6_END, 1)               # граница резьбы
 
 
 def left_view(d2, T=None):
     """вид слева: горизонталь = z (вправо — к нам), вертикаль = y. местные разрезы у отверстий."""
-    # основание с пазом
-    poly(d2, [(-ZB, 0), (-GB, 0), (-GT, GH), (GT, GH), (GB, 0), (ZF, 0), (ZF, BASE_H), (-ZB, BASE_H)])
-    # корпус
-    d2.ksLineSeg(-W, BASE_H, -W, BODY_H, 1)
-    d2.ksLineSeg(W, BASE_H, W, BODY_H, 1)
-    d2.ksLineSeg(-W, STEP_H, W, STEP_H, 1)        # кромка уступа
-    # пластина: боковины; верх и низ — с разрывами там, где разрезаны отверстия
-    d2.ksLineSeg(-W, BODY_H, -W, TOP, 1)
-    d2.ksLineSeg(W, BODY_H, W, TOP, 1)
     m6, d5 = -ROW, ROW
-    for y, gaps in ((BODY_H, [(m6 - 2.5, m6 + 2.5), (d5 - 2.5, d5 + 2.5)]),
-                    (TOP, [(m6 - 4.0, m6 + 4.0), (d5 - 2.5, d5 + 2.5)])):
+    h6, h5 = 6.2, 5.5                              # полуширина местных разрезов
+    # основание с пазом. между z=0 и z=22 линии на y=10 нет: там корпус заподлицо с торцом основания
+    poly(d2, [(0, BASE_H), (-ZB, BASE_H), (-ZB, 0), (-GB, 0), (-GT, GH), (GT, GH), (GB, 0),
+              (ZF, 0), (ZF, BASE_H), (W, BASE_H)], closed=False)
+    d2.ksLineSeg(-W, BASE_H, -W, TOP, 1)
+    d2.ksLineSeg(W, BASE_H, W, TOP, 1)
+    d2.ksLineSeg(-W, STEP_H, W, STEP_H, 1)        # верх уступа
+    d2.ksLineSeg(ZR, AY, ZR, STEP_H, 1)           # стенка выборки под зажим, касается Ø20
+    # стык пластины с корпусом и верх пластины — с разрывами у отверстий
+    for y, r6 in ((BODY_H, RCL), (TOP, RCB)):
         z = -W
-        for a, b in gaps:
+        for a, b in ((m6 - r6, m6 + r6), (d5 - 2.5, d5 + 2.5)):
             d2.ksLineSeg(z, y, a, y, 1)
             z = b
         d2.ksLineSeg(z, y, W, y, 1)
-
     # расточка Ø20, в глубине — резьба M8
     d2.ksCircle(0, AY, RB, 1)
     d2.ksCircle(0, AY, RM, 1)
     thread_arc(d2, 0, AY, RM_MAJ)
-    # отверстие на высоте 40: как на ручном чертеже — кружок Ø5.
-    # (строго говоря, на торце уступа видно только устье Ø2, а Ø5 сидит глубже;
-    #  если препод попросит "по-честному" — поставь LEFT_HOLE_LIKE_HAND = False)
-    d2.ksCircle(0, HY, R5 if LEFT_HOLE_LIKE_HAND else R2, 1)
+    # отверстие Ø5 и паз 2x3 на всю ширину корпуса (на местных разрезах паза нет — он ближе к нам)
+    d2.ksCircle(0, HY, R5, 1)
+    zh = math.sqrt(R5 ** 2 - RS ** 2)
+    for y in (HY - RS, HY + RS):
+        for a, b in ((-W, wave_z(m6 - h6, y)), (wave_z(m6 + h6, y), -zh),
+                     (zh, wave_z(d5 - h5, y)), (wave_z(d5 + h5, y), W)):
+            d2.ksLineSeg(a, y, b, y, 1)
 
-    # ---- местный разрез у M6 (z = -15) ----
-    zc = m6
-    wl_lo, wl_hi = wave_v(zc - 6, 37, BODY_H), wave_v(zc - 6, BODY_H, TOP)
-    wr_lo, wr_hi = wave_v(zc + 6, 37, BODY_H), wave_v(zc + 6, BODY_H, TOP)
-    wb = wave_h(37, zc - 6, zc + 6)
-    plate_l = wl_hi + [(zc - 4, TOP), (zc - 2.5, TOP - 1.5), (zc - 2.5, BODY_H)]
-    plate_r = [(zc + 2.5, BODY_H), (zc + 2.5, TOP - 1.5), (zc + 4, TOP)] + wr_hi[::-1]
-    body = wl_lo[::-1] + wb[1:] + wr_lo[1:] + [(zc + 2.5, BODY_H), (zc + 2.5, V_BOT),
-                                                (zc, V_BOT - TIP), (zc - 2.5, V_BOT), (zc - 2.5, BODY_H)]
-    hatch(d2, [plate_l, plate_r, body])
-    for pts in (wl_lo, wl_hi, wr_lo, wr_hi, wb):
-        poly(d2, pts, 2, closed=False)
-    poly(d2, [(zc - 4, TOP), (zc - 2.5, TOP - 1.5), (zc - 2.5, V_BOT), (zc, V_BOT - TIP),
-              (zc + 2.5, V_BOT), (zc + 2.5, TOP - 1.5), (zc + 4, TOP)], 1, closed=False)
-    d2.ksLineSeg(zc - 2.5, V_BOT, zc + 2.5, V_BOT, 1)          # кромка дна сверления
-    d2.ksLineSeg(zc - 3, M6_END, zc - 3, TOP - 1, 2)            # наружный диаметр M6 — тонкая
-    d2.ksLineSeg(zc + 3, M6_END, zc + 3, TOP - 1, 2)
-    d2.ksLineSeg(zc - 3, M6_END, zc + 3, M6_END, 1)             # граница резьбы
-    d2.ksLineSeg(zc - 6.8, BODY_H, zc - 6, BODY_H, 1)           # стык пластины с корпусом
-    O.put_axis(T, d2, zc, V_BOT - TIP - 1.5, zc, TOP + 2)        # ось отверстия
-
-    # ---- местный разрез у Ø5 (z = +15) ----
-    zc = d5
-    wl_lo, wl_hi = wave_v(zc - 6, 37, BODY_H), wave_v(zc - 6, BODY_H, TOP)
-    wr_lo, wr_hi = wave_v(zc + 6, 37, BODY_H), wave_v(zc + 6, BODY_H, TOP)
-    wb = wave_h(37, zc - 6, zc + 6)
-    plate_l = wl_hi + [(zc - 2.5, TOP), (zc - 2.5, BODY_H)]
-    plate_r = [(zc + 2.5, BODY_H), (zc + 2.5, TOP)] + wr_hi[::-1]
-    body = wl_lo[::-1] + wb[1:] + wr_lo[1:] + [(zc + 2.5, BODY_H), (zc + 2.5, V_BOT),
-                                                (zc, V_BOT - TIP), (zc - 2.5, V_BOT), (zc - 2.5, BODY_H)]
-    hatch(d2, [plate_l, plate_r, body])
-    for pts in (wl_lo, wl_hi, wr_lo, wr_hi, wb):
-        poly(d2, pts, 2, closed=False)
-    poly(d2, [(zc - 2.5, TOP), (zc - 2.5, V_BOT), (zc, V_BOT - TIP), (zc + 2.5, V_BOT), (zc + 2.5, TOP)],
-         1, closed=False)
-    d2.ksLineSeg(zc - 2.5, V_BOT, zc + 2.5, V_BOT, 1)
-    O.put_axis(T, d2, zc, V_BOT - TIP - 1.5, zc, TOP + 2)
+    # местный разрез у M6: в пластине Ø9/Ø7, резьба в корпусе
+    local_cut(d2, m6, h6, *m6_walls(m6))
+    m6_lines(d2, m6)
+    O.put_axis(T, d2, m6, V_BOT - TIP - 1.5, m6, TOP + 3)
+    # местный разрез у Ø5
+    r = 2.5
+    local_cut(d2, d5, h5, [(d5 - r, TOP), (d5 - r, BODY_H)], [(d5 + r, TOP), (d5 + r, BODY_H)],
+              [(d5 + r, BODY_H), (d5 + r, V_BOT), (d5, V_BOT - TIP), (d5 - r, V_BOT), (d5 - r, BODY_H)])
+    O.put_axis(T, d2, d5, V_BOT - TIP - 1.5, d5, TOP + 3)
 
     # осевые
-    O.put_axis(T, d2, 0, -3, 0, TOP + 3)
+    O.put_axis(T, d2, 0, -4, 0, TOP + 4)
     O.put_axis(T, d2, -RB - 3, AY, RB + 3, AY)
-    O.put_axis(T, d2, -6, HY, 6, HY)
+    O.put_axis(T, d2, -5, HY, 5, HY)
 
-    dims = [
-        ("44", -W, TOP, W, TOP, 0, TOP + 16, H, {}),
-        ("M6", m6 - 3, TOP - 1, m6 + 3, TOP - 1, m6, TOP + 8, H,
-         {"prefix": "M", "under": "4 отв.", "shelf": (-W - 2.0, TOP + 8), "right": False}),
-        ("Ø5", d5 - 2.5, TOP, d5 + 2.5, TOP, d5, TOP + 8, H,
-         {"diam": True, "under": "2 отв.", "shelf": (W + 2.0, TOP + 8), "right": True}),
-        ("20 (ось)", -ZB, 0, -RB, AY, -40, AY / 2, V, {}),
-        ("20 (Ø5)", -RB, AY, -R2, HY, -40, (AY + HY) / 2, V, {}),
-        ("6", GB, 0, GT, GH, 43.5, GH / 2, V, {}),
-        ("10", ZF, 0, ZF, BASE_H, 50.5, BASE_H / 2, V, {}),
-        ("60", ZF, 0, W, TOP, 57, TOP / 2, V, {}),
-        ("32", -GT, GH, GT, GH, 0, -10, H, {}),
-        ("44 (паз)", -GB, 0, GB, 0, 0, -17, H, {}),
+    # M6 — выноской на резьбу
+    O.put_leader(T, d2, m6 - 3, 46, -28, 51, "M6", "4 отв.", right=False)
+
+    return [
+        ("44", -W, TOP, W, TOP, 0, TOP + 24, H, {}),
+        ("Ø5", d5 - r, TOP, d5 + r, TOP, d5, TOP + 12, H,
+         {"diam": True, "under": "2 отв.", "shelf": (W + 4.0, TOP + 12), "right": True}),
+        ("20 (ось)", -ZB, 0, -RB - 3, AY, -50, AY / 2, V, {}),
+        ("20 (Ø5)", -RB - 3, AY, -W, HY, -50, (AY + HY) / 2, V, {}),
+        ("2", W, HY - RS, W, HY + RS, 32, HY, V, {}),
+        ("6", GB, 0, GT, GH, 44, GH / 2, V, {}),
+        ("10", ZF, 0, ZF, BASE_H, 55, BASE_H / 2, V, {}),
+        ("60", ZF, 0, W, TOP, 68, TOP / 2, V, {}),
+        ("32", -GT, GH, GT, GH, 0, -14, H, {}),
+        ("44 (паз)", -GB, 0, GB, 0, 0, -24, H, {}),
     ]
-    return dims
+
+
+def top_geometry(d2, T=None):
+    """основание и пластина с отверстиями сверху (вверх на листе — назад). общее для детали и сборки."""
+    poly(d2, [(0, -ZF), (L, -ZF), (L, ZB), (0, ZB)])         # основание 50 x 70
+    # пластина 50 x 44, левые углы скруглены
+    d2.ksLineSeg(0, -W, L, -W, 1)       # к нам: под скруглением видна кромка корпуса, он тут заподлицо с x=0
+    d2.ksLineSeg(RP, W, L, W, 1)        # сзади корпус начинается с x=5, под скруглением его нет
+    arc3(d2, RP, W - RP, RP, 90, 180)
+    arc3(d2, RP, -W + RP, RP, 180, 270)
+
+    for vy in (ROW, -ROW):
+        for x in X_M6:                                        # цековка Ø9, отв. Ø7, в глубине M6
+            for r in (RCB, RCL, 2.5):
+                d2.ksCircle(x, vy, r, 1)
+            thread_arc(d2, x, vy, 3.0)
+            O.put_centre(T, d2, x, vy, 6.0)
+        d2.ksCircle(X_D5, vy, 2.5, 1)                         # Ø5
+        O.put_centre(T, d2, X_D5, vy, 4.5)
+        d2.ksCircle(X_EX, vy, 2.0, 1)                         # Ø4 с зенковкой Ø7
+        d2.ksCircle(X_EX, vy, 3.5, 1)
+        O.put_centre(T, d2, X_EX, vy, 5.0)
+    for vy in (Z_SMALL, -Z_SMALL):                            # Ø3
+        d2.ksCircle(X_EX, vy, 1.5, 1)
+        O.put_centre(T, d2, X_EX, vy, 3.0)
 
 
 def top_view(d2, T=None):
     """вид сверху: x вправо, вверх на листе — назад (−z)."""
-    def p(x, z):
-        return (x, -z)
-
-    poly(d2, [p(0, ZF), p(L, ZF), p(L, -ZB), p(0, -ZB)])     # основание 50 x 70
-    poly(d2, [p(0, W), p(L, W), p(L, -W), p(0, -W)])         # пластина 50 x 44
-
-    for z in (ROW, -ROW):
-        for x in X_M6:
-            d2.ksCircle(x, -z, 2.5, 1)
-            thread_arc(d2, x, -z, 3.0)
-            O.put_centre(T, d2, x, -z, 5.0)
-        d2.ksCircle(X_D5, -z, 2.5, 1)
-        O.put_centre(T, d2, X_D5, -z, 4.5)
-        d2.ksCircle(X_EX, -z, 2.0, 1)       # Ø4
-        d2.ksCircle(X_EX, -z, 3.5, 1)       # зенковка Ø7
-        O.put_centre(T, d2, X_EX, -z, 5.0)
-    for z in (Z_SMALL, -Z_SMALL):
-        d2.ksCircle(X_EX, -z, 1.5, 1)       # Ø3
-        O.put_centre(T, d2, X_EX, -z, 3.0)
-
-    O.put_axis(T, d2, -2, 0, L + 2, 0)      # ось детали
-
-    dims = [
-        ("22", X_M6[0], ROW, X_M6[1], ROW, X_D5, 40, H, {}),
-        ("6", 0, -W, X_EX, -ROW, X_EX / 2, -45, H, {}),
-        ("20", X_D5, -ROW, L, -W, (X_D5 + L) / 2, -45, H, {}),
-        ("50", 0, -ZF, L, -ZF, L / 2, -52, H, {}),
-        ("70", 0, ZB, 0, -ZF, -10.5, 0, V, {}),
-        ("13", X_EX, Z_SMALL, X_EX, -Z_SMALL, -3.5, 0, V, {}),
-        ("30", X_M6[1], ROW, X_M6[1], -ROW, L + 10, 0, V, {}),
-        ("11", L, ZB, L, W, L + 10, (ZB + W) / 2, V, {}),
+    top_geometry(d2, T)
+    O.put_axis(T, d2, -3, 0, L + 3, 0)      # ось детали
+    return [
+        ("22", X_M6[0], ROW, X_M6[1], ROW, X_D5, ZB + 10, H, {}),
+        ("6", 0, -ZF, X_EX, -ROW, X_EX / 2, -ZF - 11, H, {}),
+        ("20", X_D5, -ROW, L, -ZF, (X_D5 + L) / 2, -ZF - 11, H, {}),
+        ("50", 0, -ZF, L, -ZF, L / 2, -ZF - 21, H, {}),
+        ("70", 0, ZB, 0, -ZF, -36, 0, V, {}),
+        ("13", X_EX, Z_SMALL, X_EX, -Z_SMALL, -10, 0, V, {}),
+        ("30", X_M6[1], ROW, X_M6[1], -ROW, L + 14, 0, V, {}),
     ]
-    return dims
 
 
 def top_leaders(d2, T=None):
-    """выноски для отверстий в пластине (в системе вида сверху, вверх = назад)."""
-    # Ø4 с зенковкой (верхнее, vy=+15) — вверх, за контур; полка выше размера 22, чтобы текст не налезал
-    a = math.radians(110)
-    O.put_leader(T, d2, X_EX + 3.5 * math.cos(a), ROW + 3.5 * math.sin(a),
-                 X_EX - 2.5, 55, "Ø4 2 отв.", "зенковка 1,5×45°")
-    # Ø3 (нижнее, vy=-6,5) — полка внутри пластины, между рядами
-    a = math.radians(-30)
-    O.put_leader(T, d2, X_EX + 1.5 * math.cos(a), -Z_SMALL + 1.5 * math.sin(a),
-                 13, -8.8, "Ø3 2 отв.")
+    """выноски для отверстий и скруглений пластины (в системе вида сверху, вверх = назад)."""
+    def on_circle(x, y, r, ang):
+        return x + r * math.cos(math.radians(ang)), y + r * math.sin(math.radians(ang))
+
+    px, py = on_circle(X_EX, ROW, 3.5, 100)                   # Ø4 с зенковкой — вверх и влево
+    O.put_leader(T, d2, px, py, 2.0, ZB + 16, "Ø4 2 отв.", "зенковка 1,5×45°", right=False)
+    px, py = on_circle(X_M6[1], ROW, RCB, 70)                 # ступенчатые под M6 — вверх и вправо
+    O.put_leader(T, d2, px, py, 52.0, ZB + 16, "Ø7 4 отв.", "цековка Ø9, глубина 6")
+    px, py = on_circle(X_EX, -Z_SMALL, 1.5, 0)                # Ø3 — между рядами, там пусто
+    O.put_leader(T, d2, px, py, 13.0, -7.4, "Ø3 2 отв.")
+    O.put_radius(T, d2, RP, -W + RP, RP, 225, (-9.0, -28.0), under="2 места", right=False)
 
 
 # ---------------------------------------------------------------------------
@@ -353,17 +392,18 @@ def const(c, names, default=None):
     return default
 
 
-def new_drawing(app, api7, c):
+def new_drawing(app, api7, c, a3=False):
+    """новый чертёж: А4 вертикальный или А3 горизонтальный."""
     doc = app.Documents.AddWithDefaultSettings(const(c, ["ksDocumentDrawing"], 1), True)
     doc2d7 = api7.IKompasDocument2D(doc)
     try:
         sheet = doc.LayoutSheets.Item(0)
-        sheet.Format.Format = const(c, ["ksFormatA4"], 4)
+        sheet.Format.Format = const(c, ["ksFormatA3"], 3) if a3 else const(c, ["ksFormatA4"], 4)
         sheet.Format.FormatMultiplicity = 1
-        sheet.Format.VerticalOrientation = True
+        sheet.Format.VerticalOrientation = not a3
         sheet.Update()
     except Exception:
-        warn("формат листа А4 (проверь, что лист А4 вертикальный)")
+        warn("формат листа (проверь: должен быть {})".format("А3 горизонтальный" if a3 else "А4 вертикальный"))
     return doc, doc2d7
 
 
@@ -397,7 +437,7 @@ def stamp_cols(scale_txt):
 
 
 def put_dims(api7, c, view, dims):
-    O.put_dims(api7, c, view, dims, warn)
+    O.put_dims(api7, c, view, dims, warn, scale=SCALE)
 
 
 def make_view(kompas, c, d2, x, y, name, number):
@@ -421,7 +461,7 @@ def make_tools(kompas, api7, c, d2, doc2d7):
 
 def make_drawing(kompas, app, api7, c):
     print("1) чертёж...")
-    doc, doc2d7 = new_drawing(app, api7, c)
+    doc, doc2d7 = new_drawing(app, api7, c, a3=True)
     d2 = kompas.ActiveDocument2D()
 
     for number, (x, y, name, func, extra) in enumerate((

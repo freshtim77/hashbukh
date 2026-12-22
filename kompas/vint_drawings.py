@@ -265,7 +265,7 @@ def dim_list():
         # фасок 1×45° на детали четыре: одна на стержне, одна на буртике и две на головке
         ("1x45 (стержень)", 0, -(R_S - CH), CH, -R_S, 6, -10, H, {"suffix": deg}),
         ("1x45 (буртик)", X_C, -(R_C - CH), X_C + CH, -R_C, X_C - 5, -12.5, H, {"suffix": deg}),
-        ("1x45 (головка)", L - CH, R_H, L, R_H - CH, L - 6, 19, H, {"suffix": deg, "under": "2 фаски"}),
+        ("1x45 (головка)", L - CH, R_H, L, R_H - CH, L - 6, 23, H, {"suffix": deg, "under": "2 фаски"}),
     ]
 
 
@@ -300,7 +300,7 @@ def make_drawing(kompas, app, api7, c):
     geometry(d2, T)
 
     try:
-        O.put_dims(api7, c, view, dim_list(), warn)
+        O.put_dims(api7, c, view, dim_list(), warn, scale=VIEW_SCALE)
     except Exception:
         warn("размеры (все) — " + traceback.format_exc().splitlines()[-1])
 

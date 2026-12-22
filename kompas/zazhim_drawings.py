@@ -296,7 +296,7 @@ def make_drawing(kompas, app, api7, c):
     x_bev, x_bore = geometry_main_and_left(d2, T)
 
     try:
-        O.put_dims(api7, c, view, dim_list(x_bore), warn)
+        O.put_dims(api7, c, view, dim_list(x_bore), warn, scale=VIEW_SCALE)
         radius_10(d2, T)
     except Exception:
         warn("размеры (все) — " + traceback.format_exc().splitlines()[-1])

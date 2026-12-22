@@ -947,6 +947,19 @@ def put_leader(T, d2, px, py, kx, ky, on, under=None, right=True):
         T.leader(px, py, kx, ky, on, under, right, manual_args=manual)
 
 
+def put_radius(T, d2, xc, yc, r, ang, shelf, under=None, right=True):
+    """радиус на полке; без инструмента — выноска линиями."""
+    a = math.radians(ang)
+
+    def manual():
+        line_leader(d2, xc + r * math.cos(a), yc + r * math.sin(a), shelf[0], shelf[1],
+                    "R{:g}".format(r), under, right, k=_k(T))
+    if T is None:
+        manual()
+    else:
+        T.radial(xc, yc, r, ang, under=under, shelf=shelf, shelf_right=right, manual_args=manual)
+
+
 def put_rough(T, d2, x, y, value):
     """знак шероховатости остриём на линии контура в (x, y)."""
     def manual():
@@ -975,10 +988,44 @@ def put_cut(T, d2, p0, p1, letter, up=True):
         T.cut_line(p0, p1, letter, up, manual_args=manual)
 
 
-def put_dims(api7, c, view, dims, warn):
+_CHAR_W = {"Ø": 3.7, "M": 3.7, "М": 3.7, "×": 3.0, "1": 2.4, ",": 1.5, ".": 1.5, " ": 2.0, "°": 2.0, "*": 2.0}
+
+
+def text_w(s, h=H_DIM):
+    """примерная ширина надписи шрифтом КОМПАСа высотой h, мм листа (снято с твоих скриншотов, с запасом)."""
+    return sum(_CHAR_W.get(ch, 3.0) for ch in s) * h / 5.0
+
+
+ARROW_OUT = 9.0             # зазор меньше (мм листа) — стрелки снаружи, внутрь две стрелки по 4 мм не влезают
+SHELF_STEP = 6.5            # на сколько полка отходит от выносной линии (за наружную стрелку), мм листа
+
+
+def dim_layout(dim, k=1.0):
+    """как поставить размер, чтобы ничего не слиплось. k — масштаб вида.
+    у размера с автоматической надписью КОМПАС всегда ставит число посередине между выносными
+    (X3/Y3 двигают только размерную линию), поэтому не влезающее число само уходит на полку.
+    возвращает (текст, стрелки снаружи, полка или None, полка вправо)."""
+    name, x1, y1, x2, y2, x3, y3, o, opt = dim
+    lo, hi = (min(x1, x2), max(x1, x2)) if o == "H" else (min(y1, y2), max(y1, y2))
+    gap = (hi - lo) * k
+    num = ("%g" % round(hi - lo, 3)).replace(".", ",")
+    txt = ("Ø" if opt.get("diam") else opt.get("prefix", "")) + num + opt.get("suffix", "")
+    outside = gap < ARROW_OUT
+    if opt.get("shelf"):
+        return txt, outside, opt["shelf"], opt.get("right", True)
+    if gap >= max(text_w(txt), text_w(opt.get("under", ""))) + 1.5:
+        return txt, outside, None, True
+    if o == "H":
+        right = x3 >= (lo + hi) / 2
+        return txt, outside, ((hi + SHELF_STEP / k) if right else (lo - SHELF_STEP / k), y3), right
+    right = x3 >= (x1 + x2) / 2
+    return txt, outside, (x3 + (SHELF_STEP / k if right else -SHELF_STEP / k), (lo + hi) / 2), right
+
+
+def put_dims(api7, c, view, dims, warn, scale=1.0):
     """линейные размеры. dims — список (имя, x1, y1, x2, y2, x3, y3, "H"/"V", опции).
-    опции: diam, prefix, suffix, under (строка под линией); shelf=(x, y) и right — надпись на полке;
-    beyond — вынести надпись за вторую точку размера на столько мм листа."""
+    опции: diam, prefix, suffix, under (строка под линией); shelf=(x, y) и right — надпись на полке.
+    число, которое не влезает между выносными, само уходит на полку — см. dim_layout."""
     sc = api7.ISymbols2DContainer(view)
     orient = {"H": getattr(c, "ksLinDHorizontal", 1), "V": getattr(c, "ksLinDVertical", 2)}
     diam = 1
@@ -986,8 +1033,10 @@ def put_dims(api7, c, view, dims, warn):
         if hasattr(c, n):
             diam = getattr(c, n)
             break
-    for name, x1, y1, x2, y2, x3, y3, o, opt in dims:
+    for dim in dims:
+        name, x1, y1, x2, y2, x3, y3, o, opt = dim
         try:
+            _, outside, shelf, right = dim_layout(dim, scale)
             d = sc.LineDimensions.Add()
             d.X1, d.Y1, d.X2, d.Y2, d.X3, d.Y3 = x1, y1, x2, y2, x3, y3
             d.Orientation = orient[o]
@@ -1007,19 +1056,19 @@ def put_dims(api7, c, view, dims, warn):
                         t.TextUnder.Str = opt["under"]
                     except Exception:
                         warn("подпись «{}» под размером {} (допиши руками)".format(opt["under"], name))
+            try:
+                dp = api7.IDimensionParams(d)
+                dp.ArrowPos = 1 if outside else 0                # ksDimArrowOutside / ksDimArrowInside
+            except Exception:
+                print("  (размер {}: стрелки остались автоматические)".format(name))
+            if shelf:
                 try:
-                    if opt.get("shelf"):
-                        dp = api7.IDimensionParams(d)
-                        dp.TextType = 2                          # ksDTPOnShelf
-                        dp.ShelfDirection = 1 if opt.get("right", True) else -1
-                        d.ShelfX, d.ShelfY = opt["shelf"]
-                    elif opt.get("beyond"):
-                        dp = api7.IDimensionParams(d)
-                        dp.TextType = 1                          # ksDimTManual
-                        dp.TextBase = 2                          # ksDimBaseP2 — от второй выносной линии
-                        dp.TextPos = int(opt["beyond"])
+                    dp = api7.IDimensionParams(d)
+                    dp.TextType = 2                              # ksDTPOnShelf
+                    dp.ShelfDirection = 1 if right else -1
+                    d.ShelfX, d.ShelfY = shelf
                 except Exception:
-                    print("  (размер {}: надпись осталась на автоматическом месте)".format(name))
+                    warn("размер {}: число не ушло на полку, подвинь его руками ({})".format(name, _last()))
             d.Update()
         except Exception:
             warn("размер {} — {}".format(name, _last()))
