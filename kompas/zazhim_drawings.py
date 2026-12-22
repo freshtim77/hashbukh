@@ -5,7 +5,7 @@
 создаёт два файла рядом со скриптом:
   1) "04.054.003 Зажим.cdw"               — чертёж А4, М 2:1: главный вид (фронтальный разрез) + вид слева,
                                             размеры, шероховатость, технические требования, штамп
-  2) "04.054.003 Зажим - аксонометрия.cdw" — лист А4 с изометрией (ассоциативный вид из модели)
+  2) "04.054.003 Зажим - аксонометрия.cdw" — твёрдая копия: затенённая изометрия с осями X, Y, Z (kopiya.py)
 
 для изометрии нужна модель "04.054.003 Зажим.m3d" рядом со скриптом
 (её создаёт zazhim.py). рядом со скриптом должен лежать oform7.py — инструменты оформления.
@@ -18,6 +18,7 @@ import os
 import sys
 import traceback
 
+import kopiya as Q
 import oform7 as O
 
 # ================= размеры детали (как в zazhim.py) =================
@@ -54,11 +55,9 @@ VIEW_X, VIEW_Y = 32.0, 165.0  # где на листе лежит начало �
 VIEW_SCALE = 2.0
 CX = 68.0                     # центр вида слева (в мм модели, в той же системе вида)
 
-ISO_X, ISO_Y = 105.0, 165.0   # точка привязки изометрии на листе (= начало осей x, y, z)
-ISO_SCALE = 2.0
-AXIS_LEN_Z = 75.0             # длина оси z на листе, мм
-AXIS_LEN_XY = 80.0            # длина осей x и y на листе, мм
-AXIS_TEXT_H = 5.0             # высота подписей осей, мм
+COPY_ISO = "XYZ"                  # изометрия для твёрдой копии: ось Z вверх
+COPY_BOX = ((0.0, -10.0, -10.0), (43.0, 26.0, 10.0))      # габарит детали в модели, мм
+COPY_GROUP = "ИДЭУ Гр. 2210"       # графа 9 на твёрдой копии — как на образце
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL_PATH = os.path.join(HERE, "{} {}.m3d".format(MARKING, NAME))
@@ -321,80 +320,11 @@ def make_drawing(kompas, app, api7, c):
         warn("сохранение чертежа (сохрани руками)")
 
 
-def iso_axes(d2):
-    """аксонометрические оси по ГОСТ 2.317 (изометрия): z — вверх, x — 210°, y — 330°.
-    рисуются тонкими линиями из точки привязки вида (начало координат модели)
-    на листе, в мм листа, с подписями x, y, z на концах."""
-    d2.ksOpenView(0)  # системный вид = координаты листа
-    ox, oy = ISO_X, ISO_Y
-    axes = [
-        ("z", 90.0, AXIS_LEN_Z),
-        ("x", 210.0, AXIS_LEN_XY),
-        ("y", 330.0, AXIS_LEN_XY),
-    ]
-    for label, ang, length in axes:
-        a = math.radians(ang)
-        ex, ey = ox + length * math.cos(a), oy + length * math.sin(a)
-        d2.ksLineSeg(ox, oy, ex, ey, 2)  # стиль 2 = тонкая
-        # подпись чуть дальше конца оси
-        tx = ox + (length + 4) * math.cos(a) - 1.5
-        ty = oy + (length + 4) * math.sin(a) - 2.5
-        d2.ksText(tx, ty, 0, AXIS_TEXT_H, 1, 0, label)
-
-
 def make_iso(kompas, app, api7, c):
-    print("2) аксонометрия...")
-    if not os.path.exists(MODEL_PATH):
-        warn("нет модели {} — сначала запусти zazhim.py".format(MODEL_PATH))
-        return
-    doc, doc2d7 = new_drawing(app, api7, c)
-
-    try:
-        views = doc2d7.ViewsAndLayersManager.Views
-        v = views.Add(const(c, ["vt_Arbitrary"]))
-        av = api7.IAssociationView(v)
-        av.SourceFileName = MODEL_PATH
-        av.ProjectionName = "#Изометрия XYZ"
-        try:
-            av.HiddenLinesVisible = False
-            av.TangentEdgesVisible = True
-        except Exception:
-            pass
-        v.X, v.Y = ISO_X, ISO_Y
-        v.Scale = ISO_SCALE
-        v.Name = "Изометрия"
-        v.Update()
-    except Exception:
-        # запасной путь через API5
-        try:
-            d2 = kompas.ActiveDocument2D()
-            ap = kompas.GetParamStruct(c.ko_AssociationViewParam)
-            ap.Init()
-            ap.fileName = MODEL_PATH
-            ap.projectionName = "#Изометрия XYZ"
-            ap.hiddenLinesShow = False
-            ap.tangentEdgesShow = True
-            vp = ap.GetViewParam()
-            vp.Init()
-            vp.x, vp.y = ISO_X, ISO_Y
-            vp.scale_ = ISO_SCALE
-            vp.name = "Изометрия"
-            d2.ksCreateSheetArbitraryView(ap, 0)
-        except Exception:
-            warn("ассоциативный вид изометрии — " + traceback.format_exc().splitlines()[-1])
-
-    try:
-        iso_axes(kompas.ActiveDocument2D())
-    except Exception:
-        warn("оси x, y, z на аксонометрии — " + traceback.format_exc().splitlines()[-1])
-
-    fill_stamp(kompas, doc, c, stamp_cols())
-
-    try:
-        doc.SaveAs(ISO_PATH)
-        print("  сохранено:", ISO_PATH)
-    except Exception:
-        warn("сохранение аксонометрии (сохрани руками)")
+    """твёрдая копия: затенённая изометрия, оси, текст и штамп (масса пустая — как на образце)."""
+    Q.make_sheet(kompas, app, api7, c, warn, new_drawing, fill_stamp, MODEL_PATH, "zazhim.py", ISO_PATH, MARKING,
+                 COPY_ISO, COPY_BOX, {1: NAME, 2: MARKING, 3: MATERIAL, 6: "1:1", 9: COPY_GROUP,
+                                      110: DEVELOPER, 111: CHECKER})
 
 
 def main():
@@ -407,7 +337,7 @@ def main():
         traceback.print_exc()
         return 1
 
-    # python zazhim_drawings.py iso   -> только аксонометрия
+    # python zazhim_drawings.py iso   -> только твёрдая копия (аксонометрия)
     # python zazhim_drawings.py main  -> только основной чертёж
     arg = sys.argv[1].lower() if len(sys.argv) > 1 else ""
     steps = {"iso": (make_iso,), "main": (make_drawing,)}.get(arg, (make_drawing, make_iso))

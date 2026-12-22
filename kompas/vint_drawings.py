@@ -5,7 +5,7 @@
 создаёт рядом со скриптом:
   1) "04.054.002 Винт.cdw"               — А4, М 2:1: главный вид с местным разрезом головки,
                                             резьба, рифление, размеры, шероховатость, ТТ, штамп
-  2) "04.054.002 Винт - аксонометрия.cdw" — изометрия из модели с осями x, y, z
+  2) "04.054.002 Винт - аксонометрия.cdw" — твёрдая копия: затенённая изометрия с осями X, Y, Z (kopiya.py)
 
 для аксонометрии нужна модель "04.054.002 Винт.m3d" (её делает vint.py).
 рядом со скриптом должен лежать oform7.py — инструменты оформления.
@@ -13,7 +13,7 @@
 запуск:
   python vint_drawings.py        — оба файла
   python vint_drawings.py main   — только чертёж
-  python vint_drawings.py iso    — только аксонометрия
+  python vint_drawings.py iso    — только твёрдая копия (аксонометрия)
 """
 
 import math
@@ -21,6 +21,7 @@ import os
 import sys
 import traceback
 
+import kopiya as Q
 import oform7 as O
 
 # ================= размеры детали (как в vint.py) =================
@@ -59,13 +60,9 @@ TT = ["Общие допуски по ГОСТ 30893.1: H14, h14, ±IT14/2."]   
 VIEW_X, VIEW_Y = 30.0, 170.0   # где на листе лежит левый торец винта (на оси), мм листа
 VIEW_SCALE = 2.0
 
-ISO_X, ISO_Y = 50.0, 205.0     # точка привязки изометрии (левый торец винта), мм листа
-ISO_SCALE = 2.0
-SCALE_ISO_TXT = "2:1"
-AXIS_Z = 50.0                  # длины осей на листе, мм
-AXIS_X = 20.0                  # ось x (влево-вниз, 210°)
-AXIS_Y = 150.0                 # ось y (вправо-вниз, 330°) — вдоль винта
-AXIS_TEXT_H = 5.0
+COPY_ISO = "XYZ"                  # изометрия для твёрдой копии: ось Z вверх
+COPY_BOX = ((0.0, -13.0, -13.0), (80.0, 13.0, 13.0))      # габарит детали в модели, мм
+COPY_GROUP = "ИДЭУ Гр. 2210"       # графа 9 на твёрдой копии — как на образце
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL_PATH = os.path.join(HERE, "{} {}.m3d".format(MARKING, NAME))
@@ -325,68 +322,11 @@ def make_drawing(kompas, app, api7, c):
         warn("сохранение чертежа (закрой старый файл и запусти ещё раз, или сохрани руками)")
 
 
-def iso_axes(d2):
-    d2.ksOpenView(0)
-    for label, ang, length in (("z", 90.0, AXIS_Z), ("x", 210.0, AXIS_X), ("y", 330.0, AXIS_Y)):
-        a = math.radians(ang)
-        ex, ey = ISO_X + length * math.cos(a), ISO_Y + length * math.sin(a)
-        d2.ksLineSeg(ISO_X, ISO_Y, ex, ey, 2)
-        tx = ISO_X + (length + 4) * math.cos(a) - 1.5
-        ty = ISO_Y + (length + 4) * math.sin(a) - 2.5
-        d2.ksText(tx, ty, 0, AXIS_TEXT_H, 1, 0, label)
-
-
 def make_iso(kompas, app, api7, c):
-    print("2) аксонометрия...")
-    if not os.path.exists(MODEL_PATH):
-        warn("нет модели {} — сначала запусти vint.py".format(MODEL_PATH))
-        return
-    doc, doc2d7 = new_drawing(app, api7, c)
-
-    try:
-        v = doc2d7.ViewsAndLayersManager.Views.Add(const(c, ["vt_Arbitrary"]))
-        av = api7.IAssociationView(v)
-        av.SourceFileName = MODEL_PATH
-        av.ProjectionName = "#Изометрия XYZ"
-        try:
-            av.HiddenLinesVisible = False
-            av.TangentEdgesVisible = True
-        except Exception:
-            pass
-        v.X, v.Y = ISO_X, ISO_Y
-        v.Scale = ISO_SCALE
-        v.Name = "Изометрия"
-        v.Update()
-    except Exception:
-        try:
-            d2 = kompas.ActiveDocument2D()
-            ap = kompas.GetParamStruct(c.ko_AssociationViewParam)
-            ap.Init()
-            ap.fileName = MODEL_PATH
-            ap.projectionName = "#Изометрия XYZ"
-            ap.hiddenLinesShow = False
-            ap.tangentEdgesShow = True
-            vp = ap.GetViewParam()
-            vp.Init()
-            vp.x, vp.y = ISO_X, ISO_Y
-            vp.scale_ = ISO_SCALE
-            vp.name = "Изометрия"
-            d2.ksCreateSheetArbitraryView(ap, 0)
-        except Exception:
-            warn("ассоциативный вид изометрии — " + traceback.format_exc().splitlines()[-1])
-
-    try:
-        iso_axes(kompas.ActiveDocument2D())
-    except Exception:
-        warn("оси x, y, z — " + traceback.format_exc().splitlines()[-1])
-
-    fill_stamp(kompas, doc, c, stamp_cols(SCALE_ISO_TXT))
-
-    try:
-        doc.SaveAs(ISO_PATH)
-        print("  сохранено:", ISO_PATH)
-    except Exception:
-        warn("сохранение аксонометрии (закрой старый файл и запусти ещё раз, или сохрани руками)")
+    """твёрдая копия: затенённая изометрия, оси, текст и штамп (масса пустая — как на образце)."""
+    Q.make_sheet(kompas, app, api7, c, warn, new_drawing, fill_stamp, MODEL_PATH, "vint.py", ISO_PATH, MARKING,
+                 COPY_ISO, COPY_BOX, {1: NAME, 2: MARKING, 3: MATERIAL, 6: "1:1", 9: COPY_GROUP,
+                                      110: DEVELOPER, 111: CHECKER})
 
 
 def main():
