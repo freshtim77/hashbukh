@@ -10,8 +10,7 @@
   ось Y — вверх (y=0 — низ основания, y=50 — верх корпуса, y=60 — верх пластины),
   ось Z — поперёк (z=0 — ось расточки, +Z — к нам, на виде спереди).
 
-строится только сам корпус + пластина. винты М6 и кондукторные втулки — отдельные модели (standart.py),
-их вставляет в сборку sborka.py; отверстия под них здесь.
+зажим, винт и штифты в пластине НЕ строятся — только сам корпус + пластина.
 """
 
 import math
@@ -64,19 +63,18 @@ D2_CB_L = 7.0             # глубина Ø10
 HOLE_ROW_Z = 15.0         # ряды ±15 (между рядами 30)
 X_M6 = (19.0, 41.0)       # M6 4 отв. (между ними 22)
 X_D5 = 30.0               # Ø5 2 отв. (20 от правого торца)
-V_DEPTH = 20.0            # Ø5: глубина от верха пластины (10 пластина + 10 корпус)
-M6_D = 6.0                # резьба — в корпусе
+V_DEPTH = 20.0            # глубина от верха пластины (10 пластина + 10 корпус)
+M6_D = 6.0                # резьба — в корпусе, глубина 10
 M6_DRILL = 5.0
-M6_DEPTH = 12.0           # глубина сверления под M6 в корпусе
-M6_THREAD = 10.0          # глубина резьбы: винт М6×12 заходит на 8, запас 2 (как на ручной СБ)
 M6_CH = 1.0               # фаска 1x45 на входе в корпус
-CB_D, CB_H = 11.0, 6.0    # в пластине над M6: цековка Ø11 под головку Ø10 (ГОСТ 12876-67), глубина 6 — с ручной СБ
+CB_D, CB_H = 9.0, 6.0     # в пластине над M6: цековка Ø9 глубиной 6 (по фотке и ручной СБ)
 CL_D = 7.0                # и дальше Ø7 насквозь
 
-# отверстия под кондукторные втулки (только в пластине, насквозь). диаметры — наружные D втулок, см. standart.py
+# доп. отверстия в пластине (только в пластине, над уступом)
 X_EXTRA = 6.0             # от левого торца
-D_BIG = 7.1               # Ø7,1H7, 2 отв. (в рядах ±15) — втулка с отверстием 3,6
-D_SMALL = 5.0             # Ø5H7, 2 отв. — втулка с отверстием 2,5
+D_CSK = 4.0               # Ø4 с зенковкой, 2 отв. (в рядах ±15)
+CSK = 1.5                 # зенковка 1,5x45 -> Ø7 сверху
+D_SMALL = 3.0             # Ø3, 2 отв.
 SMALL_Z = 6.5             # ±6,5 (между ними 13)
 
 NAME = "Корпус"
@@ -363,20 +361,23 @@ def build(kompas, c, c3, ax):
 
     # ---------- 6. вертикальные отверстия (через пластину в корпус) ----------
     tip = (M6_DRILL / 2) / math.tan(math.radians(59))
-    y_bot = TOP - V_DEPTH                   # дно Ø5
-    y_m6 = BODY_H - M6_DEPTH                # дно сверления под M6
-    y_wall = (y_m6 + BODY_H) / 2            # точка на стенке отверстия под резьбу M6
+    y_bot = TOP - V_DEPTH
+    y_wall = (y_bot + BODY_H) / 2           # точка на стенке отверстия под резьбу M6
 
     def hole_profile(xc, kind):
         if kind == "m6":
             r, r7, r9 = M6_DRILL / 2, CL_D / 2, CB_D / 2
             return [(xc, TOP + 1), (xc + r9, TOP + 1), (xc + r9, TOP - CB_H), (xc + r7, TOP - CB_H),
                     (xc + r7, BODY_H), (xc + r + M6_CH, BODY_H), (xc + r, BODY_H - M6_CH),
-                    (xc + r, y_m6), (xc, y_m6 - tip)]
+                    (xc + r, y_bot), (xc, y_bot - tip)]
         if kind == "d5":
             r = 2.5
             return [(xc, TOP + 1), (xc + r, TOP + 1), (xc + r, y_bot), (xc, y_bot - tip)]
-        r = {"big": D_BIG, "small": D_SMALL}[kind] / 2
+        if kind == "csk":
+            r = D_CSK / 2
+            return [(xc, TOP + 1), (xc + r + CSK + 1, TOP + 1), (xc + r + CSK, TOP),
+                    (xc + r, TOP - CSK), (xc + r, BODY_H - 1), (xc, BODY_H - 1)]
+        r = D_SMALL / 2
         return [(xc, TOP + 1), (xc + r, TOP + 1), (xc + r, BODY_H - 1), (xc, BODY_H - 1)]
 
     def holes_in_plane(z_abs, items):
@@ -391,14 +392,14 @@ def build(kompas, c, c3, ax):
         for xc, kind in items:
             sketch, sk = sketch_on(part, c3, pl)
             d2 = sk.BeginEdit()
-            d2.ksLineSeg(xc * xs, (y_m6 - 5) * ys, xc * xs, (TOP + 5) * ys, 3)
+            d2.ksLineSeg(xc * xs, (y_bot - 5) * ys, xc * xs, (TOP + 5) * ys, 3)
             pts = hole_profile(xc, kind)
             pts = [p for i, p in enumerate(pts) if p != pts[i - 1]]      # без отрезков нулевой длины
             poly(d2, [(x * xs, y * ys) for x, y in pts])
             sk.EndEdit()
             revolve(part, c3, sketch)
 
-    row = [(X_M6[0], "m6"), (X_D5, "d5"), (X_M6[1], "m6"), (X_EXTRA, "big")]
+    row = [(X_M6[0], "m6"), (X_D5, "d5"), (X_M6[1], "m6"), (X_EXTRA, "csk")]
     for z in (HOLE_ROW_Z, -HOLE_ROW_Z):
         try:
             holes_in_plane(z, row)
@@ -410,7 +411,7 @@ def build(kompas, c, c3, ax):
         try:
             holes_in_plane(z, [(X_EXTRA, "small")])
         except Exception:
-            warn("отверстие под втулку Ø{:g} z={}".format(D_SMALL, z))
+            warn("отверстие Ø3 z={}".format(z))
 
     # ---------- 7. условная резьба M6 (4 шт.) и M8 ----------
     def cosmetic_thread(point, d, p, what):
