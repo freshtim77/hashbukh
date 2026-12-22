@@ -675,8 +675,10 @@ def line_view(kompas, api7, c, doc2d7, model, x, y, scale, warn):
             warn("ассоциативный вид изометрии — " + _last())
 
 
-def make_sheet(kompas, app, api7, c, warn, new_drawing, fill_stamp, model, source, path, marking, iso, box, columns):
-    """лист «твёрдая копия». box — габарит детали ((x, y, z) min, (x, y, z) max), iso — ракурс (см. SCHEME)."""
+def make_sheet(kompas, app, api7, c, warn, new_drawing, fill_stamp, model, source, path, marking, iso, box, columns,
+               origin=(0.0, 0.0, 0.0)):
+    """лист «твёрдая копия». box — габарит детали ((x, y, z) min, (x, y, z) max), iso — ракурс (см. SCHEME),
+    origin — из какой точки модели выходят оси."""
     print("2) твёрдая копия (аксонометрия)...")
     if not os.path.exists(model):
         warn("нет модели {} — сначала запусти {}".format(model, source))
@@ -693,6 +695,9 @@ def make_sheet(kompas, app, api7, c, warn, new_drawing, fill_stamp, model, sourc
         d2 = kompas.ActiveDocument2D()
         axes, x0, y0 = None, 105.0, 165.0
         if pic is not None:
+            u, v, _ = project(origin, iso)                  # дальше всё считается от точки, откуда идут оси
+            for q in {id(pic): pic, id(pic.solid): pic.solid}.values():
+                q.x0, q.y0 = q.x0 - u, q.y0 - v
             axes = axes_of(pic)
             x0, y0, fits = place(pic, axes)
             if not fits:
