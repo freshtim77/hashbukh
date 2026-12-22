@@ -4,10 +4,12 @@
 
 создаёт рядом со скриптом:
   1) "<обозначение> Корпус.cdw"               — А4, М 1:1: фронтальный разрез, вид сверху,
-                                                 вид слева с местными разрезами, размеры, штамп
+                                                 вид слева с местными разрезами, размеры, шероховатость,
+                                                 технические требования, штамп
   2) "<обозначение> Корпус - аксонометрия.cdw" — изометрия из модели с осями x, y, z
 
 для аксонометрии нужна модель (её делает korpus.py).
+рядом со скриптом должен лежать oform7.py — инструменты оформления.
 
 запуск:
   python korpus_drawings.py        — оба файла
@@ -19,6 +21,8 @@ import math
 import os
 import sys
 import traceback
+
+import oform7 as O
 
 # ================= размеры (как в korpus.py) =================
 L = 50.0                       # длина основания и пластины
@@ -50,14 +54,18 @@ NAME = "Корпус"
 MARKING = "05.054.001"         # на фотке штампа видно только "05." — ПРОВЕРЬ (как в korpus.py)
 MATERIAL = "Сталь 10 ГОСТ 1050-2013"
 SCALE_TXT = "1:1"
-DEVELOPER = "Овчаренко П.Д."
+DEVELOPER = "Овчаренко Т.Д."
 CHECKER = "Савченко Н.В."
 GROUP = "Гр. 2210"
+MASS = "0,83"                  # кг, посчитано по размерам, плотность 7,85 г/см3
+SPEC_ROUGH = "Ra 6,3"          # правый верхний угол, одна на всю деталь. НА ЛИСТЕ КОРПУСА ЕГО НЕТ,
+                               # взято с листа зажима; не нужно — поставь SPEC_ROUGH = ""
+TT = ["Общие допуски по ГОСТ 30893.1: H14, h14, ±IT14/2."]   # типовой пункт, на листе его не было
 
 # ================= компоновка (мм листа, А4 вертикальный) =================
-FX, FY = 37.0, 200.0           # фронтальный разрез: точка x=0, y=0 детали
-LX, LY = 148.0, 200.0          # вид слева: ось детали (z=0), низ (y=0)
-TX, TY = 37.0, 125.0           # вид сверху: x=0, ось детали (z=0)
+FX, FY = 38.0, 200.0           # фронтальный разрез: точка x=0, y=0 детали
+LX, LY = 146.0, 200.0          # вид слева: ось детали (z=0), низ (y=0)
+TX, TY = 38.0, 125.0           # вид сверху: x=0, ось детали (z=0)
 SCALE = 1.0
 LEFT_HOLE_LIKE_HAND = True     # на виде слева рисовать Ø5 (как у тебя на чертеже), а не Ø2
 
@@ -134,17 +142,17 @@ def thread_arc(d2, x, y, r):
 H, V = "H", "V"
 
 
-def front_view(d2):
+def front_view(d2, T=None):
     """фронтальный разрез по оси расточки (плоскость z=0). x вправо, y вверх."""
     L1 = [(0, GH), (L, GH), (L, AY - RM), (XM, AY - RM), (XB, AY - RB), (0, AY - RB)]
     M = [(X0, AY + RB), (XB, AY + RB), (XM, AY + RM), (L, AY + RM), (L, HY - R10),
          (XCB, HY - R10), (XC5, HY - R5), (X2, HY - R5), (X2, HY - R2), (XS, HY - R2),
          (XS, STEP_H), (X0, STEP_H)]
-    T = [(XS, HY + R2), (X2, HY + R2), (X2, HY + R5), (XC5, HY + R5), (XCB, HY + R10),
+    U = [(XS, HY + R2), (X2, HY + R2), (X2, HY + R5), (XC5, HY + R5), (XCB, HY + R10),
          (L, HY + R10), (L, BODY_H), (XS, BODY_H)]
     P = [(0, BODY_H), (L, BODY_H), (L, TOP), (0, TOP)]
-    hatch(d2, [L1, M, T, P])
-    for pts in (L1, M, T, P):               # контуры сечения (граница штриховки сама не рисуется)
+    hatch(d2, [L1, M, U, P])
+    for pts in (L1, M, U, P):               # контуры сечения (граница штриховки сама не рисуется)
         poly(d2, pts, 1)
 
     # видимые линии за плоскостью разреза
@@ -162,19 +170,19 @@ def front_view(d2):
     d2.ksLineSeg(XCB, HY - R10, XCB, HY + R10, 1)
 
     # осевые
-    d2.ksLineSeg(-3, AY, L + 3, AY, 3)
-    d2.ksLineSeg(XS - 3, HY, L + 3, HY, 3)
+    O.put_axis(T, d2, -3, AY, L + 2, AY)
+    O.put_axis(T, d2, XS - 3, HY, L + 2, HY)
 
     dims = [
         ("3", XS, HY + R2, X2, HY + R2, (XS + X2) / 2, TOP + 7, H, {}),
         ("7", XCB, HY + R10, L, HY + R10, (XCB + L) / 2, TOP + 7, H, {}),
-        ("Ø2", XS, HY - R2, XS, HY + R2, -4, HY, V, {"diam": True}),
+        ("Ø2", XS, HY - R2, XS, HY + R2, -4, HY, V, {"diam": True, "beyond": 8}),
         ("Ø5", X2, HY - R5, X2, HY + R5, -11, HY, V, {"diam": True}),
         ("Ø20", X0, AY - RB, X0, AY + RB, -11, AY, V, {"diam": True}),
-        ("10 (уступ)", 0, BODY_H, XS, BODY_H, XS / 2, 45, H, {}),
-        ("Ø10", L, HY - R10, L, HY + R10, L + 7, HY, V, {"diam": True}),
-        ("M8", L, AY - RM_MAJ, L, AY + RM_MAJ, L + 7, AY, V, {"prefix": "M"}),
-        ("10 (пластина)", L, BODY_H, L, TOP, L + 7, (BODY_H + TOP) / 2, V, {}),
+        ("10 (уступ)", 0, BODY_H, XS, BODY_H, XS / 2, 43.7, H, {}),
+        ("Ø10", L, HY - R10, L, HY + R10, L + 9, HY, V, {"diam": True}),
+        ("M8", L, AY - RM_MAJ, L, AY + RM_MAJ, L + 9, AY, V, {"prefix": "M"}),
+        ("10 (пластина)", L, BODY_H, L, TOP, L + 9, (BODY_H + TOP) / 2, V, {}),
         ("5", 0, 0, X0, AY - RB, X0 / 2, -8, H, {}),
         ("32", X0, AY - RB, XB, AY - RB, (X0 + XB) / 2, -8, H, {}),
         ("4", XM, AY - RM, L, 0, (XM + L) / 2, -8, H, {}),
@@ -182,7 +190,7 @@ def front_view(d2):
     return dims
 
 
-def left_view(d2):
+def left_view(d2, T=None):
     """вид слева: горизонталь = z (вправо — к нам), вертикаль = y. местные разрезы у отверстий."""
     # основание с пазом
     poly(d2, [(-ZB, 0), (-GB, 0), (-GT, GH), (GT, GH), (GB, 0), (ZF, 0), (ZF, BASE_H), (-ZB, BASE_H)])
@@ -230,7 +238,7 @@ def left_view(d2):
     d2.ksLineSeg(zc + 3, M6_END, zc + 3, TOP - 1, 2)
     d2.ksLineSeg(zc - 3, M6_END, zc + 3, M6_END, 1)             # граница резьбы
     d2.ksLineSeg(zc - 6.8, BODY_H, zc - 6, BODY_H, 1)           # стык пластины с корпусом
-    d2.ksLineSeg(zc, V_BOT - TIP - 1.5, zc, TOP + 2, 3)          # ось отверстия
+    O.put_axis(T, d2, zc, V_BOT - TIP - 1.5, zc, TOP + 2)        # ось отверстия
 
     # ---- местный разрез у Ø5 (z = +15) ----
     zc = d5
@@ -247,29 +255,31 @@ def left_view(d2):
     poly(d2, [(zc - 2.5, TOP), (zc - 2.5, V_BOT), (zc, V_BOT - TIP), (zc + 2.5, V_BOT), (zc + 2.5, TOP)],
          1, closed=False)
     d2.ksLineSeg(zc - 2.5, V_BOT, zc + 2.5, V_BOT, 1)
-    d2.ksLineSeg(zc, V_BOT - TIP - 1.5, zc, TOP + 2, 3)
+    O.put_axis(T, d2, zc, V_BOT - TIP - 1.5, zc, TOP + 2)
 
     # осевые
-    d2.ksLineSeg(0, -3, 0, TOP + 3, 3)
-    d2.ksLineSeg(-RB - 3, AY, RB + 3, AY, 3)
-    d2.ksLineSeg(-6, HY, 6, HY, 3)
+    O.put_axis(T, d2, 0, -3, 0, TOP + 3)
+    O.put_axis(T, d2, -RB - 3, AY, RB + 3, AY)
+    O.put_axis(T, d2, -6, HY, 6, HY)
 
     dims = [
-        ("44", -W, TOP, W, TOP, 0, TOP + 11, H, {}),
-        ("M6", m6 - 3, TOP - 1, m6 + 3, TOP - 1, m6, TOP + 5, H, {"prefix": "M", "under": "4 отв."}),
-        ("Ø5", d5 - 2.5, TOP, d5 + 2.5, TOP, d5, TOP + 5, H, {"diam": True, "under": "2 отв."}),
+        ("44", -W, TOP, W, TOP, 0, TOP + 16, H, {}),
+        ("M6", m6 - 3, TOP - 1, m6 + 3, TOP - 1, m6, TOP + 8, H,
+         {"prefix": "M", "under": "4 отв.", "shelf": (-W - 2.0, TOP + 8), "right": False}),
+        ("Ø5", d5 - 2.5, TOP, d5 + 2.5, TOP, d5, TOP + 8, H,
+         {"diam": True, "under": "2 отв.", "shelf": (W + 2.0, TOP + 8), "right": True}),
         ("20 (ось)", -ZB, 0, -RB, AY, -40, AY / 2, V, {}),
         ("20 (Ø5)", -RB, AY, -R2, HY, -40, (AY + HY) / 2, V, {}),
-        ("6", GB, 0, GT, GH, 42, GH / 2, V, {}),
-        ("10", ZF, 0, ZF, BASE_H, 48, BASE_H / 2, V, {}),
-        ("60", ZF, 0, W, TOP, 54, TOP / 2, V, {}),
-        ("32", -GT, GH, GT, GH, 0, -8, H, {}),
-        ("44 (паз)", -GB, 0, GB, 0, 0, -15, H, {}),
+        ("6", GB, 0, GT, GH, 43.5, GH / 2, V, {}),
+        ("10", ZF, 0, ZF, BASE_H, 50.5, BASE_H / 2, V, {}),
+        ("60", ZF, 0, W, TOP, 57, TOP / 2, V, {}),
+        ("32", -GT, GH, GT, GH, 0, -10, H, {}),
+        ("44 (паз)", -GB, 0, GB, 0, 0, -17, H, {}),
     ]
     return dims
 
 
-def top_view(d2):
+def top_view(d2, T=None):
     """вид сверху: x вправо, вверх на листе — назад (−z)."""
     def p(x, z):
         return (x, -z)
@@ -281,55 +291,41 @@ def top_view(d2):
         for x in X_M6:
             d2.ksCircle(x, -z, 2.5, 1)
             thread_arc(d2, x, -z, 3.0)
-            cross(d2, x, -z, 3.0)
+            O.put_centre(T, d2, x, -z, 5.0)
         d2.ksCircle(X_D5, -z, 2.5, 1)
-        cross(d2, X_D5, -z, 2.5)
+        O.put_centre(T, d2, X_D5, -z, 4.5)
         d2.ksCircle(X_EX, -z, 2.0, 1)       # Ø4
         d2.ksCircle(X_EX, -z, 3.5, 1)       # зенковка Ø7
-        cross(d2, X_EX, -z, 3.5, over=1.5)
+        O.put_centre(T, d2, X_EX, -z, 5.0)
     for z in (Z_SMALL, -Z_SMALL):
         d2.ksCircle(X_EX, -z, 1.5, 1)       # Ø3
-        cross(d2, X_EX, -z, 1.5, over=1.5)
+        O.put_centre(T, d2, X_EX, -z, 3.0)
 
-    d2.ksLineSeg(-3, 0, L + 3, 0, 3)        # ось детали
+    O.put_axis(T, d2, -2, 0, L + 2, 0)      # ось детали
 
     dims = [
         ("22", X_M6[0], ROW, X_M6[1], ROW, X_D5, 40, H, {}),
         ("6", 0, -W, X_EX, -ROW, X_EX / 2, -45, H, {}),
         ("20", X_D5, -ROW, L, -W, (X_D5 + L) / 2, -45, H, {}),
         ("50", 0, -ZF, L, -ZF, L / 2, -52, H, {}),
-        ("70", 0, ZB, 0, -ZF, -10, 0, V, {}),
-        ("13", X_EX, Z_SMALL, X_EX, -Z_SMALL, -4, 0, V, {}),
-        ("30", X_M6[1], ROW, X_M6[1], -ROW, L + 8, 0, V, {}),
-        ("11", L, ZB, L, W, L + 8, (ZB + W) / 2, V, {}),
+        ("70", 0, ZB, 0, -ZF, -10.5, 0, V, {}),
+        ("13", X_EX, Z_SMALL, X_EX, -Z_SMALL, -3.5, 0, V, {}),
+        ("30", X_M6[1], ROW, X_M6[1], -ROW, L + 10, 0, V, {}),
+        ("11", L, ZB, L, W, L + 10, (ZB + W) / 2, V, {}),
     ]
     return dims
 
 
-def leader(d2, px, py, sx, sy, shelf_len, text1, text2=None, shelf_right=True, h=3.5):
-    """выноска: стрелка в (px,py), излом (sx,sy), полка, текст над полкой и (опц.) под полкой."""
-    d2.ksLineSeg(px, py, sx, sy, 2)
-    ex = sx + shelf_len if shelf_right else sx - shelf_len
-    d2.ksLineSeg(sx, sy, ex, sy, 2)
-    a = math.atan2(sy - py, sx - px)
-    for da in (0.25, -0.25):
-        d2.ksLineSeg(px, py, px + 3 * math.cos(a + da), py + 3 * math.sin(a + da), 2)
-    tx = min(sx, ex) + 1.5
-    d2.ksText(tx, sy + 0.8, 0, h, 1, 0, text1)
-    if text2:
-        d2.ksText(tx, sy - h - 0.8, 0, h, 1, 0, text2)
-
-
-def top_leaders(d2):
-    """выноски для отверстий в пластине (рисуются в системе вида сверху, вверх = назад)."""
+def top_leaders(d2, T=None):
+    """выноски для отверстий в пластине (в системе вида сверху, вверх = назад)."""
     # Ø4 с зенковкой (верхнее, vy=+15) — вверх, за контур; полка выше размера 22, чтобы текст не налезал
     a = math.radians(110)
-    leader(d2, X_EX + 3.5 * math.cos(a), ROW + 3.5 * math.sin(a),
-           X_EX - 2.5, 55, 42, "Ø4 2 отв.", "зенковка 1,5×45°")
+    O.put_leader(T, d2, X_EX + 3.5 * math.cos(a), ROW + 3.5 * math.sin(a),
+                 X_EX - 2.5, 55, "Ø4 2 отв.", "зенковка 1,5×45°")
     # Ø3 (нижнее, vy=-6,5) — полка внутри пластины, между рядами
     a = math.radians(-30)
-    leader(d2, X_EX + 1.5 * math.cos(a), -Z_SMALL + 1.5 * math.sin(a),
-           13, -9.5, 22, "Ø3 2 отв.")
+    O.put_leader(T, d2, X_EX + 1.5 * math.cos(a), -Z_SMALL + 1.5 * math.sin(a),
+                 13, -8.8, "Ø3 2 отв.")
 
 
 # ---------------------------------------------------------------------------
@@ -396,34 +392,12 @@ def fill_stamp(kompas, doc, c, columns):
 
 
 def stamp_cols(scale_txt):
-    return {1: NAME, 2: MARKING, 3: MATERIAL, 6: scale_txt,
+    return {1: NAME, 2: MARKING, 3: MATERIAL, 5: MASS, 6: scale_txt,
             9: GROUP, 110: DEVELOPER, 111: CHECKER}
 
 
 def put_dims(api7, c, view, dims):
-    sc = api7.ISymbols2DContainer(view)
-    HOR = const(c, ["ksLinDHorizontal"], 0)
-    VER = const(c, ["ksLinDVertical"], 1)
-    DIAM = const(c, ["ksDimSDiameter", "ksDimSDiametr", "ksDimDiameter"], 1)
-    for name, x1, y1, x2, y2, x3, y3, orient, opt in dims:
-        try:
-            d = sc.LineDimensions.Add()
-            d.X1, d.Y1, d.X2, d.Y2, d.X3, d.Y3 = x1, y1, x2, y2, x3, y3
-            d.Orientation = HOR if orient == H else VER
-            if opt:
-                t = api7.IDimensionText(d)
-                if opt.get("diam"):
-                    t.Sign = DIAM
-                if opt.get("prefix"):
-                    t.Prefix.Str = opt["prefix"]
-                if opt.get("under"):
-                    try:
-                        t.TextUnder.Str = opt["under"]
-                    except Exception:
-                        warn("подпись «{}» под размером {} (допиши руками)".format(opt["under"], name))
-            d.Update()
-        except Exception:
-            warn("размер " + name)
+    O.put_dims(api7, c, view, dims, warn)
 
 
 def make_view(kompas, c, d2, x, y, name, number):
@@ -434,6 +408,15 @@ def make_view(kompas, c, d2, x, y, name, number):
     vp.angle = 0
     vp.name = name
     d2.ksCreateSheetView(vp, number)
+
+
+def make_tools(kompas, api7, c, d2, doc2d7):
+    """инструменты оформления для текущего вида; None — если не завелись (тогда всё рисуется линиями)."""
+    try:
+        return O.Tools(kompas, api7, c, d2, doc2d7.ViewsAndLayersManager.Views.ActiveView, warn, None, scale=SCALE)
+    except Exception:
+        warn("инструменты оформления — " + traceback.format_exc().splitlines()[-1])
+        return None
 
 
 def make_drawing(kompas, app, api7, c):
@@ -447,13 +430,14 @@ def make_drawing(kompas, app, api7, c):
             (TX, TY, "Вид сверху", top_view, top_leaders)), start=1):
         try:
             make_view(kompas, c, d2, x, y, name, number)
-            dims = func(d2)
+            T = make_tools(kompas, api7, c, d2, doc2d7)
+            dims = func(d2, T)
         except Exception:
             warn("вид «{}» — {}".format(name, traceback.format_exc().splitlines()[-1]))
             continue
         if extra:
             try:
-                extra(d2)
+                extra(d2, T)
             except Exception:
                 warn("выноски на виде «{}» — {}".format(name, traceback.format_exc().splitlines()[-1]))
         try:
@@ -462,6 +446,10 @@ def make_drawing(kompas, app, api7, c):
             warn("размеры на виде «{}» — {}".format(name, traceback.format_exc().splitlines()[-1]))
 
     fill_stamp(kompas, doc, c, stamp_cols(SCALE_TXT))
+    if SPEC_ROUGH:
+        O.spec_rough(api7, doc, SPEC_ROUGH, warn, add_sign=False)
+    if TT:
+        O.tech_demand(api7, doc, TT, warn, numbered=len(TT) > 1)
 
     try:
         doc.SaveAs(DRAWING_PATH)

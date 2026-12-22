@@ -4,10 +4,11 @@
 
 создаёт рядом со скриптом:
   1) "04.054.002 Винт.cdw"               — А4, М 2:1: главный вид с местным разрезом головки,
-                                            резьба, рифление, размеры, штамп
+                                            резьба, рифление, размеры, шероховатость, ТТ, штамп
   2) "04.054.002 Винт - аксонометрия.cdw" — изометрия из модели с осями x, y, z
 
 для аксонометрии нужна модель "04.054.002 Винт.m3d" (её делает vint.py).
+рядом со скриптом должен лежать oform7.py — инструменты оформления.
 
 запуск:
   python vint_drawings.py        — оба файла
@@ -19,6 +20,8 @@ import math
 import os
 import sys
 import traceback
+
+import oform7 as O
 
 # ================= размеры детали (как в vint.py) =================
 L = 80.0
@@ -39,11 +42,18 @@ NAME = "Винт"
 MARKING = "04.054.002"
 MATERIAL = "Сталь 10 ГОСТ 1050-2013"
 SCALE_TXT = "2:1"
-DEVELOPER = "Овчаренко П.Д."
+DEVELOPER = "Овчаренко Т.Д."
 CHECKER = "Савченко Н.В."
 GROUP = "Гр. 2210"
-KNURL_1 = "Рифление косое 0,1"
+MASS = "0,08"                  # кг, посчитано по размерам, плотность 7,85 г/см3
+
+# ================= надписи =================
+KNURL_1 = "Рифление косое 1,0"      # шаг 1 — по правке препода на листе (было 0,1)
 KNURL_2 = "ГОСТ 21474-75"
+THREAD_ROUGH = "Ra 1,6"             # на резьбе, как на листе
+SPEC_ROUGH = "Ra 6,3"               # остальное, в правом верхнем углу с «(√)». НА ЛИСТЕ ВИНТА ЕГО НЕТ,
+                                    # взято с листа зажима; не нужно — поставь SPEC_ROUGH = ""
+TT = ["Общие допуски по ГОСТ 30893.1: H14, h14, ±IT14/2."]   # типовой пункт, на листе его не было
 
 # ================= компоновка =================
 VIEW_X, VIEW_Y = 30.0, 170.0   # где на листе лежит левый торец винта (на оси), мм листа
@@ -134,7 +144,7 @@ def fill_stamp(kompas, doc, c, columns):
 
 
 def stamp_cols(scale_txt):
-    return {1: NAME, 2: MARKING, 3: MATERIAL, 6: scale_txt,
+    return {1: NAME, 2: MARKING, 3: MATERIAL, 5: MASS, 6: scale_txt,
             9: GROUP, 110: DEVELOPER, 111: CHECKER}
 
 
@@ -176,7 +186,7 @@ def clip_segment(x0, y0, dx, dy, xmin, xmax, ymin, ymax):
     return (x0 + t0 * dx, y0 + t0 * dy, x0 + t1 * dx, y0 + t1 * dy)
 
 
-def geometry(d2):
+def geometry(d2, T=None):
     # ---- верхняя половина: вид ----
     upper = [
         (0, 0), (0, R_S - CH), (CH, R_S), (X_C, R_S),
@@ -237,68 +247,33 @@ def geometry(d2):
     except Exception:
         warn("линии рифления")
 
-    # осевая
-    d2.ksLineSeg(-3, 0, L + 3, 0, 3)
+    O.put_axis_gaps(T, d2, 0, (-3, 26, 31, 47, 52, L + 1))        # разрывы под числами M8 и Ø16
 
 
 # ---------------------------------------------------------------------------
-def dims(api7, c, view):
-    sc = api7.ISymbols2DContainer(view)
-    H = const(c, ["ksLinDHorizontal"], 0)
-    V = const(c, ["ksLinDVertical"], 1)
-    DIAM = const(c, ["ksDimSDiameter", "ksDimSDiametr", "ksDimDiameter"], 1)
-
-    def lin(name, x1, y1, x2, y2, x3, y3, orient, diam=False, prefix=None, suffix=None, under=None):
-        try:
-            d = sc.LineDimensions.Add()
-            d.X1, d.Y1, d.X2, d.Y2, d.X3, d.Y3 = x1, y1, x2, y2, x3, y3
-            d.Orientation = orient
-            if diam or prefix or suffix or under:
-                t = api7.IDimensionText(d)
-                if diam:
-                    t.Sign = DIAM
-                if prefix:
-                    t.Prefix.Str = prefix
-                if suffix:
-                    t.Suffix.Str = suffix
-                if under:
-                    try:
-                        t.TextUnder.Str = under
-                    except Exception:
-                        warn("подпись «{}» под размером {} (допиши руками)".format(under, name))
-            d.Update()
-        except Exception:
-            warn("размер " + name)
-
-    deg = "×45°"
-    lin("80", 0, -(R_S - CH), L, -(R_H - CH), L / 2, -27, H)
-    lin("24", X_C, -(R_C - CH), L, -(R_H - CH), (X_C + L) / 2, -22, H)
-    lin("10", X_C, -(R_C - CH), X_H, -R_C, X_C + 5, -17.5, H)
-    lin("5", L - RECESS_DEPTH, -R_R, L, -R_R, L - 2.5, -17.5, H)
-    lin("44", 0, R_S - CH, THREAD_L, R_S, THREAD_L / 2, 17, H)
-    lin("M8", 30, R_S, 30, -R_S, 30, 0, V, prefix="M")
-    lin("Ø16", X_C + CH, R_C, X_C + CH, -R_C, 51, 0, V, diam=True)
-    lin("Ø26", L - CH, R_H, L - CH, -R_H, 85, 0, V, diam=True)
-    lin("1x45 (стержень)", 0, -(R_S - CH), CH, -R_S, 6, -10, H, suffix=deg, under="2 фаски")
-    lin("1x45 (буртик)", X_C, -(R_C - CH), X_C + CH, -R_C, X_C - 5, -12.5, H, suffix=deg)
-    lin("1x45 (головка)", L - CH, R_H, L, R_H - CH, L - 6, 17, H, suffix=deg, under="2 фаски")
+def dim_list():
+    H, V, deg = "H", "V", "×45°"
+    return [
+        ("80", 0, -(R_S - CH), L, -(R_H - CH), L / 2, -27, H, {}),
+        ("24", X_C, -(R_C - CH), L, -(R_H - CH), (X_C + L) / 2, -22, H, {}),
+        ("10", X_C, -(R_C - CH), X_H, -R_C, X_C + 5, -17.5, H, {}),
+        ("5", L - RECESS_DEPTH, -R_R, L, -R_R, L - 2.5, -17.5, H, {}),
+        ("44", 0, R_S - CH, THREAD_L, R_S, THREAD_L / 2, 17, H, {}),
+        ("M8", 30, R_S, 30, -R_S, 30, 0, V, {"prefix": "M"}),
+        ("Ø16", X_C + CH, R_C, X_C + CH, -R_C, 51, 0, V, {"diam": True}),
+        ("Ø26", L - CH, R_H, L - CH, -R_H, 85, 0, V, {"diam": True}),
+        # фасок 1×45° на детали четыре: одна на стержне, одна на буртике и две на головке
+        ("1x45 (стержень)", 0, -(R_S - CH), CH, -R_S, 6, -10, H, {"suffix": deg}),
+        ("1x45 (буртик)", X_C, -(R_C - CH), X_C + CH, -R_C, X_C - 5, -12.5, H, {"suffix": deg}),
+        ("1x45 (головка)", L - CH, R_H, L, R_H - CH, L - 6, 19, H, {"suffix": deg, "under": "2 фаски"}),
+    ]
 
 
-def knurl_leader(d2):
-    """выноска «Рифление косое ...» — рисуется на листе (системный вид)."""
-    d2.ksOpenView(0)
-    # точка на поверхности головки (модель x=68.5, y=13) -> лист
-    px, py = VIEW_X + 68.5 * VIEW_SCALE, VIEW_Y + R_H * VIEW_SCALE
-    sx, sy = px - 25, py + 32            # излом выноски
-    shelf_end = sx - 52
-    d2.ksLineSeg(px, py, sx, sy, 2)
-    d2.ksLineSeg(sx, sy, shelf_end, sy, 2)
-    # стрелка на поверхности
-    a = math.atan2(sy - py, sx - px)
-    for da in (0.25, -0.25):
-        d2.ksLineSeg(px, py, px + 4 * math.cos(a + da), py + 4 * math.sin(a + da), 2)
-    d2.ksText(shelf_end + 1, sy + 1, 0, 3.5, 1, 0, KNURL_1)
-    d2.ksText(shelf_end + 1, sy - 5, 0, 3.5, 1, 0, KNURL_2)
+def signs(d2, T=None):
+    """выноска рифления и шероховатость резьбы — инструментами из меню «Обозначения»."""
+    O.put_leader(T, d2, 67.5, R_H, 58.0, 26.5, KNURL_1, KNURL_2, right=False)
+    if THREAD_ROUGH:
+        O.put_rough(T, d2, 10.0, R_S, THREAD_ROUGH)
 
 
 # ---------------------------------------------------------------------------
@@ -315,20 +290,30 @@ def make_drawing(kompas, app, api7, c):
     vp.name = "Вид 1"
     d2.ksCreateSheetView(vp, 1)
 
-    geometry(d2)
+    T = None
+    try:
+        view = doc2d7.ViewsAndLayersManager.Views.ActiveView
+        T = O.Tools(kompas, api7, c, d2, view, warn, None, scale=VIEW_SCALE)
+    except Exception:
+        warn("инструменты оформления — " + traceback.format_exc().splitlines()[-1])
+
+    geometry(d2, T)
 
     try:
-        dims(api7, c, doc2d7.ViewsAndLayersManager.Views.ActiveView)
+        O.put_dims(api7, c, view, dim_list(), warn)
     except Exception:
         warn("размеры (все) — " + traceback.format_exc().splitlines()[-1])
 
     try:
-        knurl_leader(d2)
+        signs(d2, T)
     except Exception:
-        warn("выноска рифления — " + traceback.format_exc().splitlines()[-1])
+        warn("выноска рифления и шероховатость — " + traceback.format_exc().splitlines()[-1])
 
     fill_stamp(kompas, doc, c, stamp_cols(SCALE_TXT))
-    problems.append("знак шероховатости Ra 1,6 на резьбе — поставь руками (Оформление → Шероховатость)")
+    if SPEC_ROUGH:
+        O.spec_rough(api7, doc, SPEC_ROUGH, warn, add_sign=bool(THREAD_ROUGH))
+    if TT:
+        O.tech_demand(api7, doc, TT, warn, numbered=len(TT) > 1)
 
     try:
         doc.SaveAs(DRAWING_PATH)

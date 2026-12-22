@@ -6,6 +6,8 @@
   - шероховатость поверхности                                     — IRough
   - неуказанная шероховатость в правом верхнем углу «√Rz 20 (√)»  — ISpecRough
   - технические требования над штампом                            — ITechnicalDemand
+  - позиция на сборочном чертеже                                  — IPositionLeader
+  - линия разреза/сечения «А–А»                                   — ICutLine
 
 у каждого объекта есть запасной вариант: если API отказал, рисуется по-старому линиями и в консоль
 пишется предупреждение — такой объект лучше потом заменить руками через меню «Обозначения».
@@ -27,6 +29,8 @@ SIGN_COAXIAL = 26
 SPEC = {"Ø": 2, "×": 4, "≥": 7}
 TXT_SPECIAL = 0x11          # ksTItSpecialSymbol
 H_NOTE = 3.5                # высота шрифта ТТ, мм (чтобы ТТ поместились над штампом)
+H_DIM = 5.0                 # высота шрифта размеров и выносок (как в настройках КОМПАСа)
+H_POS = 7.0                 # номера позиций и буквы разрезов — крупнее размерных чисел (ГОСТ 2.316)
 
 
 def plain_text(s):
@@ -103,13 +107,67 @@ def _last(exc_info=None):
     return traceback.format_exc().splitlines()[-1]
 
 
+# ---------- запасные варианты линиями (k — сколько единиц вида в 1 мм листа, т.е. 1/масштаб) ----------
+def line_leader(d2, px, py, kx, ky, on, under=None, right=True, k=1.0, h=3.5, dot=False):
+    """выноска отрезками: стрелка (или точка) в (px, py), полка от (kx, ky), текст над и под полкой."""
+    lines = [on] + ([under] if isinstance(under, str) else list(under or []))
+    w = (max(len(t) for t in lines) * h * 0.62 + 3.0) * k
+    ex = kx + w if right else kx - w
+    d2.ksLineSeg(px, py, kx, ky, 2)
+    d2.ksLineSeg(kx, ky, ex, ky, 2)
+    if dot:
+        d2.ksCircle(px, py, 0.5 * k, 1)
+    else:
+        a = math.atan2(ky - py, kx - px)
+        for da in (0.2, -0.2):
+            d2.ksLineSeg(px, py, px + 4 * k * math.cos(a + da), py + 4 * k * math.sin(a + da), 2)
+    x0 = min(kx, ex) + 1.5 * k
+    d2.ksText(x0, ky + 0.8 * k, 0, h, 1, 0, plain_text(on))
+    for i, t in enumerate(lines[1:]):
+        d2.ksText(x0, ky - (0.8 + h + i * (h + 1.5)) * k, 0, h, 1, 0, plain_text(t))
+
+
+def line_rough(d2, x, y, value, k=1.0, h=3.5):
+    """знак шероховатости отрезками, остриём в (x, y), значение под полкой."""
+    d2.ksLineSeg(x, y, x - 1.6 * k, y + 2.8 * k, 2)
+    d2.ksLineSeg(x, y, x + 3.8 * k, y + 6.5 * k, 2)
+    d2.ksLineSeg(x + 3.8 * k, y + 6.5 * k, x + (5.5 + len(value) * h * 0.62) * k, y + 6.5 * k, 2)
+    d2.ksText(x + 3.8 * k, y + 1.8 * k, 0, h, 1, 0, value)
+
+
+def line_position(d2, px, py, sx, sy, num, right=True, k=1.0):
+    """позиция отрезками: точка на детали, линия-выноска, полка, номер над полкой."""
+    ex = sx + (9.0 if right else -9.0) * k
+    d2.ksCircle(px, py, 0.5 * k, 1)
+    d2.ksLineSeg(px, py, sx, sy, 2)
+    d2.ksLineSeg(sx, sy, ex, sy, 2)
+    d2.ksText((sx + ex) / 2 - H_POS * 0.3 * k, sy + 0.8 * k, 0, H_POS, 1, 0, str(num))
+
+
+def line_cut(d2, p0, p1, letter, up=True, k=1.0):
+    """горизонтальная линия разреза отрезками: разомкнутые штрихи по 8 мм внутрь от концов p0 (левый) и
+    p1 (правый), стрелки в 2,5 мм от внешнего конца штриха, буквы снаружи. up — взгляд вверх."""
+    sg = -1.0 if up else 1.0                     # с какой стороны от штриха стоят стрелки
+    for (x, y), inside in ((p0, 1.0), (p1, -1.0)):
+        for dy in (0.0, 0.3 * k):
+            d2.ksLineSeg(x, y + dy, x + inside * 8.0 * k, y + dy, 1)
+        xa = x + inside * 2.5 * k
+        d2.ksLineSeg(xa, y + sg * 10.0 * k, xa, y, 2)
+        for dx in (1.0, -1.0):
+            d2.ksLineSeg(xa, y, xa + dx * k, y + sg * 3.5 * k, 2)
+        tx = xa - 6.5 * k if inside > 0 else xa + 1.5 * k
+        d2.ksText(tx, y + (sg * 10.0 - (0.0 if up else H_POS)) * k, 0, H_POS, 1, 0, letter)
+
+
 class Tools(object):
     """инструменты оформления в текущем виде. manual — объект со старыми ручными функциями
     (tol_frame, datum, rough, ...) для запасного варианта."""
 
-    def __init__(self, kompas, api7, c, d2, view7, warn, manual):
+    def __init__(self, kompas, api7, c, d2, view7, warn, manual, scale=1.0):
         self.kompas, self.api7, self.c, self.d2 = kompas, api7, c, d2
         self.warn, self.manual = warn, manual
+        self.scale = float(scale)                # масштаб вида: 2.0 для М 2:1
+        self.k = 1.0                             # во сколько раз габарит из API5 больше единиц вида
         self.sc = api7.ISymbols2DContainer(view7)
         self.off = self._calibrate()
 
@@ -129,8 +187,10 @@ class Tools(object):
         """габарит в API5 может отдаваться в системе листа — меряем сдвиг на временном отрезке."""
         try:
             ref = self.d2.ksLineSeg(0.0, 0.0, 10.0, 10.0, 1)
-            x1, y1, _, _ = self._rect(ref)
+            x1, y1, x2, _ = self._rect(ref)
             self.d2.ksDeleteObj(ref)
+            if abs(self.scale - 1.0) > 0.01 and abs((x2 - x1) / 10.0 / self.scale - 1.0) < 0.15:
+                self.k = self.scale              # габарит отдаётся в мм листа, а не в единицах вида
             return (x1, y1)
         except Exception:
             return (0.0, 0.0)
@@ -138,9 +198,7 @@ class Tools(object):
     def _shift_to(self, obj, x, y):
         """на сколько сдвинуть объект API7, чтобы левый нижний угол его габарита встал в (x, y)
         координат вида. возвращает (dx, dy, ширина, высота)."""
-        x1, y1, x2, y2 = self._rect(obj.Reference)
-        x1, x2 = x1 - self.off[0], x2 - self.off[0]
-        y1, y2 = y1 - self.off[1], y2 - self.off[1]
+        x1, y1, x2, y2 = self._view_rect(obj)
         return x - x1, y - y1, x2 - x1, y2 - y1
 
     def _move(self, obj, dx, dy):
@@ -277,7 +335,8 @@ class Tools(object):
     # ---------- шероховатость ----------
     def _view_rect(self, obj):
         x1, y1, x2, y2 = self._rect(obj.Reference)
-        return (x1 - self.off[0], y1 - self.off[1], x2 - self.off[0], y2 - self.off[1])
+        return ((x1 - self.off[0]) / self.k, (y1 - self.off[1]) / self.k,
+                (x2 - self.off[0]) / self.k, (y2 - self.off[1]) / self.k)
 
     @staticmethod
     def _inside(rect, x, y, tol=0.6):
@@ -340,6 +399,8 @@ class Tools(object):
             r.Update()
             dx, dy = self._anchor_shift(r, x, y)
             self._move(r, dx, dy)
+            if abs(self.scale - 1.0) > 0.01 and not self._inside(self._view_rect(r), x, y):
+                raise RuntimeError("знак после сдвига встал не туда")
             return True
         except Exception:
             self._drop(r)
@@ -490,6 +551,106 @@ class Tools(object):
                     L.Delete()
                 except Exception:
                     pass
+            if manual_args is not None:
+                manual_args()
+            return False
+
+    # ---------- позиция (Обозначения → Обозначение позиций) ----------
+    def pos_leader(self, px, py, sx, sy, num, right=True, manual_args=None):
+        """номер позиции на полке: точка на детали в (px, py), полка от (sx, sy) вправо/влево."""
+        L = None
+        try:
+            L = self.sc.Leaders.Add(getattr(self.c, "ksDrPosLeader", 21))
+            pl = self.api7.IPositionLeader(L)
+            br = self.api7.IBranchs(L)
+            br.X0, br.Y0 = sx, sy
+            self._add_branch(br, px, py)
+            for name, val in (("ShelfVisible", True), ("ShelfDirection", 1 if right else -1)):
+                try:
+                    _put(pl, name, val)
+                except Exception:
+                    pass
+            fill_text(self.api7, self._itext(pl, "Positions"), str(num), height=H_POS)
+            try:
+                self.api7.IBaseLeader(L).ArrowType = LEADER_POINT
+            except Exception:
+                pass
+            if not L.Update():
+                raise RuntimeError("Update() = False")
+            return True
+        except Exception:
+            self.warn("позиция {} через инструмент не вышла ({}) — нарисована линиями, лучше заменить через "
+                      "Обозначения → Обозначение позиций".format(num, _last()))
+            self._drop(L)
+            if manual_args is not None:
+                manual_args()
+            return False
+
+    # ---------- линия разреза / сечения (Обозначения → Линия разреза/сечения) ----------
+    @staticmethod
+    def _set_points(cl, flat):
+        """ICutLine.Points — SAFEARRAY(double): x0, y0, x1, y1, ... (по справке SDK)."""
+        try:
+            import pythoncom
+            from win32com.client import VARIANT
+            cl.Points = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, flat)
+        except Exception:
+            cl.Points = flat
+
+    def _side_extent(self, obj, y):
+        """насколько обозначение торчит вниз и вверх от линии y (единицы вида)."""
+        _, y1, _, y2 = self._view_rect(obj)
+        return y - y1, y2 - y
+
+    def cut_line(self, p0, p1, letter, up=True, manual_args=None):
+        """линия разреза от p0 (левый конец) до p1 (правый), горизонтальная; up — смотрим вверх листа,
+        тогда стрелки стоят снизу и упираются в штрихи (ГОСТ 2.305)."""
+        cl = None
+        try:
+            cl = self.sc.CutLines.Add()
+            self._set_points(cl, [float(v) for v in (p0[0], p0[1], p1[0], p1[1])])
+            _put(cl, "AutoSorted", False)        # иначе текст (букву) задать нельзя — так в справке SDK
+            _put(cl, "ArrowPos", not up)         # True — слева по ходу линии, т.е. сверху
+            fill_text(self.api7, self._itext(cl, "Text"), letter)
+            if not cl.Update():
+                raise RuntimeError("Update() = False")
+            lim = 30.0 / self.scale              # буква в нуле или дальше 30 мм от своего конца — ставим сами
+            moved = False
+            for nx, ny, p, out in (("X1", "Y1", p0, -1.0), ("X2", "Y2", p1, 1.0)):
+                try:
+                    tx, ty = getattr(cl, nx), getattr(cl, ny)
+                    if (tx == 0 and ty == 0) or math.hypot(tx - p[0], ty - p[1]) > lim:
+                        setattr(cl, nx, p[0] + out * 3.0 / self.scale)
+                        setattr(cl, ny, p[1] + (-10.0 if up else 4.0) / self.scale)
+                        moved = True
+                except Exception:
+                    pass
+            if moved:
+                cl.Update()
+            below, above = self._side_extent(cl, p0[1])
+            if (below < above) == up and abs(below - above) > 2.0 / self.scale:
+                cl.ArrowPos = not bool(cl.ArrowPos)          # стрелки не с той стороны — переворачиваем
+                cl.Update()
+                below, above = self._side_extent(cl, p0[1])
+                if (below < above) == up:
+                    self.warn("разрез {0}–{0}: проверь, что стрелки смотрят {1}".format(
+                        letter, "вверх" if up else "вниз"))
+            rect = self._view_rect(cl)
+            big = (rect[2] - rect[0] > abs(p1[0] - p0[0]) + 60.0 / self.scale or
+                   rect[3] - rect[1] > 40.0 / self.scale)            # буква улетела в сторону
+            if big or not (self._inside(rect, p0[0], p0[1], 3.0) and self._inside(rect, p1[0], p1[1], 3.0)):
+                raise RuntimeError("линия встала не туда: габарит {:.1f},{:.1f}..{:.1f},{:.1f}".format(*rect))
+            try:
+                print("    [диагностика] линия разреза {}: габарит {:.1f},{:.1f}..{:.1f},{:.1f}; ArrowPos={}; "
+                      "буквы ({:.1f},{:.1f}) ({:.1f},{:.1f})".format(
+                          letter, *(rect + (cl.ArrowPos, cl.X1, cl.Y1, cl.X2, cl.Y2))))
+            except Exception:
+                pass
+            return True
+        except Exception:
+            self.warn("линия разреза {0}–{0} через инструмент не вышла ({1}) — нарисована отрезками, лучше заменить "
+                      "через Обозначения → Линия разреза/сечения".format(letter, _last()))
+            self._drop(cl)
             if manual_args is not None:
                 manual_args()
             return False
@@ -744,14 +905,135 @@ class Tools(object):
             return False
 
 
+# ---------- поставить инструментом, а если не вышло (или T = None) — линиями ----------
+def _k(T):
+    return 1.0 / T.scale if T is not None else 1.0
+
+
+def put_axis(T, d2, x1, y1, x2, y2):
+    """осевая линия от (x1, y1) до (x2, y2)."""
+    def manual():
+        d2.ksLineSeg(x1, y1, x2, y2, 3)
+    if T is None:
+        manual()
+    else:
+        T.axis(x1, y1, x2, y2, manual_args=manual)
+
+
+def put_axis_gaps(T, d2, y, xs):
+    """горизонтальная осевая с разрывами под размерными числами (ГОСТ 2.307): xs — концы кусков."""
+    for i in range(0, len(xs), 2):
+        put_axis(T, d2, xs[i], y, xs[i + 1], y)
+
+
+def put_centre(T, d2, x, y, semi):
+    """обозначение центра окружности: две оси длиной semi в каждую сторону."""
+    def manual():
+        d2.ksLineSeg(x - semi, y, x + semi, y, 3)
+        d2.ksLineSeg(x, y - semi, x, y + semi, 3)
+    if T is None:
+        manual()
+    else:
+        T.centre(x, y, semi, manual_args=manual)
+
+
+def put_leader(T, d2, px, py, kx, ky, on, under=None, right=True):
+    """линия-выноска со стрелкой в (px, py), полка от (kx, ky)."""
+    def manual():
+        line_leader(d2, px, py, kx, ky, on, under, right, k=_k(T))
+    if T is None:
+        manual()
+    else:
+        T.leader(px, py, kx, ky, on, under, right, manual_args=manual)
+
+
+def put_rough(T, d2, x, y, value):
+    """знак шероховатости остриём на линии контура в (x, y)."""
+    def manual():
+        line_rough(d2, x, y, value, k=_k(T))
+    if T is None:
+        manual()
+    else:
+        T.rough(x, y, value, manual_args=manual)
+
+
+def put_position(T, d2, px, py, sx, sy, num, right=True):
+    def manual():
+        line_position(d2, px, py, sx, sy, num, right, k=_k(T))
+    if T is None:
+        manual()
+    else:
+        T.pos_leader(px, py, sx, sy, num, right, manual_args=manual)
+
+
+def put_cut(T, d2, p0, p1, letter, up=True):
+    def manual():
+        line_cut(d2, p0, p1, letter, up, k=_k(T))
+    if T is None:
+        manual()
+    else:
+        T.cut_line(p0, p1, letter, up, manual_args=manual)
+
+
+def put_dims(api7, c, view, dims, warn):
+    """линейные размеры. dims — список (имя, x1, y1, x2, y2, x3, y3, "H"/"V", опции).
+    опции: diam, prefix, suffix, under (строка под линией); shelf=(x, y) и right — надпись на полке;
+    beyond — вынести надпись за вторую точку размера на столько мм листа."""
+    sc = api7.ISymbols2DContainer(view)
+    orient = {"H": getattr(c, "ksLinDHorizontal", 1), "V": getattr(c, "ksLinDVertical", 2)}
+    diam = 1
+    for n in ("ksDimSDiameter", "ksDimSDiametr", "ksDimDiameter"):
+        if hasattr(c, n):
+            diam = getattr(c, n)
+            break
+    for name, x1, y1, x2, y2, x3, y3, o, opt in dims:
+        try:
+            d = sc.LineDimensions.Add()
+            d.X1, d.Y1, d.X2, d.Y2, d.X3, d.Y3 = x1, y1, x2, y2, x3, y3
+            d.Orientation = orient[o]
+            if opt:
+                t = api7.IDimensionText(d)
+                if opt.get("diam"):
+                    t.Sign = diam
+                if opt.get("prefix"):
+                    t.Prefix.Str = opt["prefix"]
+                if opt.get("suffix"):
+                    if any(ch in SPEC for ch in opt["suffix"]):
+                        fill_text(api7, t.Suffix, opt["suffix"])     # «×» — спецзнаком
+                    else:
+                        t.Suffix.Str = opt["suffix"]
+                if opt.get("under"):
+                    try:
+                        t.TextUnder.Str = opt["under"]
+                    except Exception:
+                        warn("подпись «{}» под размером {} (допиши руками)".format(opt["under"], name))
+                try:
+                    if opt.get("shelf"):
+                        dp = api7.IDimensionParams(d)
+                        dp.TextType = 2                          # ksDTPOnShelf
+                        dp.ShelfDirection = 1 if opt.get("right", True) else -1
+                        d.ShelfX, d.ShelfY = opt["shelf"]
+                    elif opt.get("beyond"):
+                        dp = api7.IDimensionParams(d)
+                        dp.TextType = 1                          # ksDimTManual
+                        dp.TextBase = 2                          # ksDimBaseP2 — от второй выносной линии
+                        dp.TextPos = int(opt["beyond"])
+                except Exception:
+                    print("  (размер {}: надпись осталась на автоматическом месте)".format(name))
+            d.Update()
+        except Exception:
+            warn("размер {} — {}".format(name, _last()))
+
+
 # ---------- то, что лежит на листе ----------
-def spec_rough(api7, doc, value, warn, sign_type=0):
-    """неуказанная шероховатость «√Rz 20 (√)» — Оформление → Неуказанная шероховатость."""
+def spec_rough(api7, doc, value, warn, sign_type=0, add_sign=True):
+    """неуказанная шероховатость «√Rz 20 (√)» — Оформление → Неуказанная шероховатость.
+    add_sign=False — без «(√)»: когда на чертеже нет других знаков, т.е. шероховатость одна на всю деталь."""
     try:
         dd = api7.IDrawingDocument(doc)
         sr = dd.SpecRough
         sr.Text = value
-        _put(sr, "AddSign", True)
+        _put(sr, "AddSign", bool(add_sign))
         _put(sr, "SignType", sign_type)
         _put(sr, "AutoPlacement", True)
         if not sr.Update():
@@ -759,13 +1041,15 @@ def spec_rough(api7, doc, value, warn, sign_type=0):
         return True
     except Exception:
         warn("неуказанная шероховатость через инструмент не вышла ({}) — "
-             "поставь: Оформление → Неуказанная шероховатость, {} + (√)".format(_last(), value))
+             "поставь: Оформление → Неуказанная шероховатость, {}{}".format(
+                 _last(), value, " + (√)" if add_sign else ""))
         return False
 
 
-def tech_demand(api7, doc, lines, warn):
+def tech_demand(api7, doc, lines, warn, numbered=True):
     """технические требования: Оформление → Технические требования, пункты пронумерованы
-    (нумерация абзацев КОМПАСа: ksTNumbNewNumber = 2 у первого, ksTNumbNumber = 1 у остальных;
+    (numbered=False — без номера, когда пункт один;
+    нумерация абзацев КОМПАСа: ksTNumbNewNumber = 2 у первого, ksTNumbNumber = 1 у остальных;
     если нумерацию через API включить не вышло — номера «1.», «2.» пишутся в сам текст)."""
     try:
         dd = api7.IDrawingDocument(doc)
@@ -779,9 +1063,10 @@ def tech_demand(api7, doc, lines, warn):
             ln = api7.ITextLine(txt.Add())
             ln.Str = s
             try:
-                ln.Numbering = 2 if i == 0 else 1
+                ln.Numbering = 0 if not numbered else 2 if i == 0 else 1
             except Exception:
-                ln.Str = "{}. {}".format(i + 1, s)
+                if numbered:
+                    ln.Str = "{}. {}".format(i + 1, s)
             try:                                     # шрифт 3,5 — чтобы ТТ не залезли на разрез
                 for k in range(ln.Count):
                     try:
@@ -803,7 +1088,7 @@ def tech_demand(api7, doc, lines, warn):
         try:
             dd = api7.IDrawingDocument(doc)
             td = dd.TechnicalDemand
-            td.Text.Str = "\n".join("{}. {}".format(i, s) for i, s in enumerate(lines, start=1))
+            td.Text.Str = "\n".join("{}. {}".format(i, s) if numbered else s for i, s in enumerate(lines, start=1))
             _put(td, "AutoPlacement", True)
             if td.Update():
                 return True

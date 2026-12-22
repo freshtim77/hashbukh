@@ -13,7 +13,7 @@
   3 Винт                        04.054.002
 
 запуск:  python sborka_drawing.py
-нужен рядом korpus_drawings.py (из него берутся общие функции).
+нужны рядом korpus_drawings.py (общие функции) и oform7.py (инструменты оформления).
 """
 
 import math
@@ -22,11 +22,14 @@ import sys
 import traceback
 
 import korpus_drawings as K
+import oform7 as O
 
 NAME = "Кондуктор"
 DOC_TYPE = "Сборочный чертеж"
 MARKING = "04.054.000 СБ"          # ПРОВЕРЬ обозначение
 SCALE_TXT = "1:1"
+MASS = "1,02"                      # кг: корпус 0,83 + зажим 0,11 + винт 0,08 (по размерам, 7,85 г/см3)
+TT = ["* Размеры для справок."]    # габаритные размеры на СБ — справочные, помечены звёздочкой
 
 # ---- положение деталей (как в sborka.py) ----
 CL_X0 = -6.0          # торец зажима с крюком
@@ -41,12 +44,12 @@ TX, TY = 95.0, 95.0       # вид сверху: x=0, ось (z=0)
 LX, LY = 215.0, 185.0     # вид слева: z=0, y=0
 AX, AYS = 290.0, 185.0    # разрез А-А: x=0, y=0
 BX, BYS = 368.0, 185.0    # разрез Б-Б: x=0, y=0
-POS_H = 7.0               # высота номеров позиций
+MARK_H = O.H_POS          # высота надписей «А–А», «Б–Б» и номеров позиций (7 мм)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DRAWING_PATH = os.path.join(HERE, "{} {}.cdw".format(MARKING, NAME))
 
-poly, hatch, wave_v, wave_h, cross, thread_arc = K.poly, K.hatch, K.wave_v, K.wave_h, K.cross, K.thread_arc
+poly, hatch, wave_v, wave_h, thread_arc = K.poly, K.hatch, K.wave_v, K.wave_h, K.thread_arc
 warn, problems = K.warn, K.problems
 
 
@@ -57,14 +60,6 @@ VINT_UP = [(0, 3), (1, 4), (56, 4), (56, 7), (57, 8), (66, 8), (66, 12), (67, 13
 
 def vx(l):
     return VT_TIP - l
-
-
-def pos(d2, px, py, sx, sy, num, shelf=8.0):
-    """позиция: точка на детали, линия-выноска, полка, номер над полкой."""
-    d2.ksCircle(px, py, 0.5, 1)
-    d2.ksLineSeg(px, py, sx, sy, 2)
-    d2.ksLineSeg(sx, sy, sx + shelf, sy, 2)
-    d2.ksText(sx + shelf / 2 - POS_H * 0.3, sy + 0.8, 0, POS_H, 1, 0, str(num))
 
 
 def clamp_regions():
@@ -78,16 +73,16 @@ def clamp_regions():
     return t(up), t(lo)
 
 
-def front_view(d2):
+def front_view(d2, T=None):
     """фронтальный разрез по оси (z=0)."""
     # ---- корпус (поз. 1), штриховка 45° ----
     L1 = [(0, 6), (50, 6), (50, AY - 4), (XCONE4, AY - 4), (37, 10), (0, 10)]
     M = [(5, 30), (37, 30), (XCONE4, AY + 4), (50, AY + 4), (50, 35), (43, 35), (41.5, 37.5),
          (13, 37.5), (13, 39), (10, 39), (10, 35), (5, 35)]
-    T = [(10, 41), (13, 41), (13, 42.5), (41.5, 42.5), (43, 45), (50, 45), (50, 50), (10, 50)]
+    U = [(10, 41), (13, 41), (13, 42.5), (41.5, 42.5), (43, 45), (50, 45), (50, 50), (10, 50)]
     P = [(0, 50), (50, 50), (50, 60), (0, 60)]
-    hatch(d2, [L1, M, T, P], angle=45, step=2.0)
-    for pts in (L1, M, T, P):
+    hatch(d2, [L1, M, U, P], angle=45, step=2.0)
+    for pts in (L1, M, U, P):
         poly(d2, pts, 1)
     d2.ksLineSeg(0, 0, 50, 0, 1)
     d2.ksLineSeg(0, 0, 0, 6, 1)
@@ -129,18 +124,18 @@ def front_view(d2):
     poly(d2, [(vx(80), AY - 11), (vx(75), AY - 11), (vx(75), AY)], 1, closed=False)
 
     # осевые
-    d2.ksLineSeg(vx(80) - 3, AY, 53, AY, 3)
-    d2.ksLineSeg(7, HY, 53, HY, 3)
+    O.put_axis(T, d2, vx(80) - 3, AY, 53, AY)
+    O.put_axis(T, d2, 7, HY, 53, HY)
 
-    # позиции
-    pos(d2, vx(71), AY + 8, -44, 78, 3)
-    pos(d2, CL_X0 + 3, AY + 18, -18, 78, 2)
-    pos(d2, 24, 55, 10, 78, 1)
+    # позиции — на одной высоте, в строчку (ГОСТ 2.109)
+    O.put_position(T, d2, vx(71), AY + 8, -44, 78, 3)
+    O.put_position(T, d2, CL_X0 + 3, AY + 18, -18, 78, 2)
+    O.put_position(T, d2, 24, 55, 10, 78, 1)
 
-    return [("80", vx(80), AY - 12, 50, 0, 10, -9, K.H, {})]
+    return [("80", vx(80), AY - 12, 50, 0, 10, -9, K.H, {"suffix": "*"})]
 
 
-def left_view(d2):
+def left_view(d2, T=None):
     """вид слева (по горизонтали z, вправо — к нам)."""
     zb = math.sqrt(13 ** 2 - 10 ** 2)               # головка винта Ø26 закрывает верх основания при |z| < 8,3
     poly(d2, [(-zb, 10), (-33, 10), (-33, 0), (-22, 0), (-16, 6), (16, 6), (22, 0),
@@ -163,10 +158,10 @@ def left_view(d2):
     d2.ksCircle(0, AY, 12, 1)
     d2.ksCircle(0, AY, 11, 1)
     # осевые
-    d2.ksLineSeg(0, -3, 0, 63, 3)
-    d2.ksLineSeg(-16, AY, 16, AY, 3)
-    return [("60", 37, 0, 22, 60, 45, 30, K.V, {}),
-            ("70", -33, 0, 37, 0, 2, -10, K.H, {})]
+    O.put_axis(T, d2, 0, -3, 0, 63)
+    O.put_axis(T, d2, -16, AY, 16, AY)
+    return [("60", 37, 0, 22, 60, 45, 30, K.V, {"suffix": "*"}),
+            ("70", -33, 0, 37, 0, 2, -10, K.H, {"suffix": "*"})]
 
 
 def knurl(d2, x1, x2, y1, y2):
@@ -189,20 +184,7 @@ def knurl(d2, x1, x2, y1, y2):
         k += 1
 
 
-def section_mark(d2, x_in, x_out, y, letter, arrow_len=10.0):
-    """обозначение разреза как в образце: утолщённый штрих, на ВНЕШНЕМ его конце — стрелка
-    перпендикулярно штриху (со стороны наблюдателя, остриём к штриху: смотрим вверх = назад),
-    буква — снаружи у хвоста стрелки."""
-    d2.ksLineSeg(x_in, y, x_out, y, 1)              # штрих (утолщённый — две основные рядом)
-    d2.ksLineSeg(x_in, y + 0.3, x_out, y + 0.3, 1)
-    d2.ksLineSeg(x_out, y - arrow_len, x_out, y, 2)          # стрелка
-    d2.ksLineSeg(x_out, y, x_out - 1.0, y - 3.5, 2)
-    d2.ksLineSeg(x_out, y, x_out + 1.0, y - 3.5, 2)
-    tx = x_out + 1.5 if x_out > x_in else x_out - 5.0        # буква снаружи
-    d2.ksText(tx, y - arrow_len - 2.0, 0, 5, 1, 0, letter)
-
-
-def top_view(d2):
+def top_view(d2, T=None):
     """вид сверху: x вправо, вверх — назад (vy = -z)."""
     poly(d2, [(0, -37), (50, -37), (50, 33), (0, 33)])         # основание
     poly(d2, [(0, -22), (50, -22), (50, 22), (0, 22)])         # пластина
@@ -210,15 +192,15 @@ def top_view(d2):
         for x in X_M6:                                            # резьбовые M6 (пустые)
             d2.ksCircle(x, vy, 2.5, 1)
             thread_arc(d2, x, vy, 3.0)
-            cross(d2, x, vy, 3.0)
+            O.put_centre(T, d2, x, vy, 5.0)
         d2.ksCircle(X_D5, vy, 2.5, 1)                           # Ø5 (пустое)
-        cross(d2, X_D5, vy, 2.5)
+        O.put_centre(T, d2, X_D5, vy, 4.5)
         d2.ksCircle(X_EX, vy, 2.0, 1)                           # Ø4 с зенковкой Ø7
         d2.ksCircle(X_EX, vy, 3.5, 1)
-        cross(d2, X_EX, vy, 3.5, over=1.5)
+        O.put_centre(T, d2, X_EX, vy, 5.0)
     for vy in (Z_SMALL, -Z_SMALL):                              # Ø3
         d2.ksCircle(X_EX, vy, 1.5, 1)
-        cross(d2, X_EX, vy, 1.5, over=1.5)
+        O.put_centre(T, d2, X_EX, vy, 3.0)
     # крюк зажима (виден только левее пластины)
     d2.ksLineSeg(CL_X0, -10, CL_X0, 10, 1)
     d2.ksLineSeg(CL_X0, 10, 0, 10, 1)
@@ -231,29 +213,27 @@ def top_view(d2):
     for l, r in ((57, 8), (67, 13), (79, 13)):
         d2.ksLineSeg(vx(l), -r, vx(l), r, 1)
     knurl(d2, vx(78), vx(68), -12, 12)
-    d2.ksLineSeg(vx(80) - 3, 0, 53, 0, 3)
-    # линии сечений: А-А — по всему ряду (штрихи снаружи детали),
+    O.put_axis(T, d2, vx(80) - 3, 0, 53, 0)
+    # линии разрезов: А-А — по всему ряду (штрихи снаружи детали),
     # Б-Б — местный: правый штрих внутри пластины, сразу за отверстием Ø3 (как в образце)
-    section_mark(d2, -38, -46, -ROW, "А")
-    section_mark(d2, 56, 64, -ROW, "А")
-    section_mark(d2, -38, -46, Z_SMALL, "Б")
-    section_mark(d2, 12, 20, Z_SMALL, "Б")
+    O.put_cut(T, d2, (-45.0, -ROW), (62.0, -ROW), "А")
+    O.put_cut(T, d2, (-45.0, Z_SMALL), (19.0, Z_SMALL), "Б")
     return []
 
 
 TIP = 2.5 / math.tan(math.radians(59))
 
 
-def m6_hole(d2, x):
+def m6_hole(d2, x, T=None):
     """пустое резьбовое отверстие M6 в разрезе: сверление Ø5 с конусом, резьба 18, фаска до Ø8."""
     d2.ksLineSeg(x - 2.5, 40, x + 2.5, 40, 1)       # граница цилиндра и конуса сверла
     d2.ksLineSeg(x - 3, 42, x - 3, 59, 2)           # наружный диаметр резьбы — тонкая
     d2.ksLineSeg(x + 3, 42, x + 3, 59, 2)
     d2.ksLineSeg(x - 3, 42, x + 3, 42, 1)           # граница резьбы
-    d2.ksLineSeg(x, 36, x, 62, 3)
+    O.put_axis(T, d2, x, 36, x, 62)
 
 
-def section_aa(d2):
+def section_aa(d2, T=None):
     """разрез А-А: плоскость z = +15 (ряд M6, Ø5 и Ø4 с зенковкой), вид спереди. все отверстия пустые."""
     m1, m2 = X_M6
     t = 40 - TIP
@@ -275,16 +255,16 @@ def section_aa(d2):
     d2.ksLineSeg(0, 0, 50, 0, 1)                    # видимый за плоскостью низ основания
     d2.ksLineSeg(0, 0, 0, 6, 1)
     d2.ksLineSeg(50, 0, 50, 6, 1)
-    m6_hole(d2, m1)
-    m6_hole(d2, m2)
+    m6_hole(d2, m1, T)
+    m6_hole(d2, m2, T)
     d2.ksLineSeg(X_D5 - 2.5, 40, X_D5 + 2.5, 40, 1)
-    d2.ksLineSeg(X_D5, 36, X_D5, 62, 3)
-    d2.ksLineSeg(X_EX, 47, X_EX, 62, 3)
-    d2.ksText(18, 66, 0, 5, 1, 0, "А–А")
+    O.put_axis(T, d2, X_D5, 36, X_D5, 62)
+    O.put_axis(T, d2, X_EX, 47, X_EX, 62)
+    d2.ksText(18, 66, 0, MARK_H, 1, 0, "А–А")
     return []
 
 
-def section_bb(d2):
+def section_bb(d2, T=None):
     """разрез Б-Б: плоскость z = -6,5 через отверстие Ø3 у края пластины, местный (с обрывом)."""
     wb = wave_h(44, 10, 16, amp=0.5, period=5)
     wr = wave_v(16, 44, 60, amp=0.5, period=5)
@@ -296,8 +276,8 @@ def section_bb(d2):
     d2.ksLineSeg(10, 50, 16, 50, 1)                 # стык пластины с корпусом (шов)
     poly(d2, wb, 2, closed=False)
     poly(d2, wr, 2, closed=False)
-    d2.ksLineSeg(X_EX, 47, X_EX, 63, 3)
-    d2.ksText(1, 66, 0, 5, 1, 0, "Б–Б")
+    O.put_axis(T, d2, X_EX, 47, X_EX, 63)
+    d2.ksText(0, 66, 0, MARK_H, 1, 0, "Б–Б")
     return []
 
 
@@ -317,7 +297,7 @@ def new_drawing_a3(app, api7, c):
 
 
 def fill_stamp(kompas, doc, c):
-    K.fill_stamp(kompas, doc, c, {2: MARKING, 6: SCALE_TXT, 9: K.GROUP,
+    K.fill_stamp(kompas, doc, c, {2: MARKING, 5: MASS, 6: SCALE_TXT, 9: K.GROUP,
                                   110: K.DEVELOPER, 111: K.CHECKER})
     # наименование в две строки: "Кондуктор" / "Сборочный чертеж"
     try:
@@ -348,7 +328,7 @@ def make_drawing(kompas, app, api7, c):
     for number, (x, y, name, func) in enumerate(views, start=1):
         try:
             K.make_view(kompas, c, d2, x, y, name, number)
-            dims = func(d2)
+            dims = func(d2, K.make_tools(kompas, api7, c, d2, doc2d7))
         except Exception:
             warn("вид «{}» — {}".format(name, traceback.format_exc().splitlines()[-1]))
             continue
@@ -359,6 +339,7 @@ def make_drawing(kompas, app, api7, c):
                 warn("размеры на виде «{}»".format(name))
 
     fill_stamp(kompas, doc, c)
+    O.tech_demand(api7, doc, TT, warn, numbered=len(TT) > 1)
     try:
         doc.SaveAs(DRAWING_PATH)
         print("  сохранено:", DRAWING_PATH)

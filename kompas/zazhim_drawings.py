@@ -3,11 +3,12 @@
 Зажим 04.054.003 — чертежи в КОМПАС-3D v24.
 
 создаёт два файла рядом со скриптом:
-  1) "04.054.003 Зажим.cdw"               — чертёж А4, М 2:1: главный вид (фронтальный разрез) + вид слева, размеры, штамп
+  1) "04.054.003 Зажим.cdw"               — чертёж А4, М 2:1: главный вид (фронтальный разрез) + вид слева,
+                                            размеры, шероховатость, технические требования, штамп
   2) "04.054.003 Зажим - аксонометрия.cdw" — лист А4 с изометрией (ассоциативный вид из модели)
 
 для изометрии нужна модель "04.054.003 Зажим.m3d" рядом со скриптом
-(её создаёт zazhim.py).
+(её создаёт zazhim.py). рядом со скриптом должен лежать oform7.py — инструменты оформления.
 
 запуск:  python zazhim_drawings.py
 """
@@ -16,6 +17,8 @@ import math
 import os
 import sys
 import traceback
+
+import oform7 as O
 
 # ================= размеры детали (как в zazhim.py) =================
 L = 43.0
@@ -37,8 +40,14 @@ NAME = "Зажим"
 MARKING = "04.054.003"
 MATERIAL = "Сталь 10 ГОСТ 1050-2013"
 SCALE_TXT = "2:1"
-DEVELOPER = "Овчаренко П.Д."
+DEVELOPER = "Овчаренко Т.Д."
 CHECKER = "Савченко Н.В."
+GROUP = "Гр. 2210"
+MASS = "0,11"                 # кг, посчитано по размерам, плотность 7,85 г/см3
+
+# ================= то, что над штампом и в углу =================
+SPEC_ROUGH = "Ra 6,3"         # правый верхний угол, как на листе; других знаков нет — поэтому без «(√)»
+TT = ["Общие допуски по ГОСТ 30893.1: H14, h14, ±IT14/2."]   # типовой пункт, на листе его не было
 
 # ================= компоновка листа =================
 VIEW_X, VIEW_Y = 32.0, 165.0  # где на листе лежит начало координат главного вида (мм листа)
@@ -133,6 +142,11 @@ def fill_stamp(kompas, doc, c, columns):
         warn("штамп (заполни графы руками)")
 
 
+def stamp_cols():
+    return {1: NAME, 2: MARKING, 3: MATERIAL, 5: MASS, 6: SCALE_TXT,
+            9: GROUP, 110: DEVELOPER, 111: CHECKER}
+
+
 # ---------------------------------------------------------------------------
 def poly(d2, pts, style=1, closed=True):
     n = len(pts)
@@ -150,7 +164,7 @@ def hatch(d2, pts):
     d2.ksEndObj()
 
 
-def geometry_main_and_left(d2):
+def geometry_main_and_left(d2, T=None):
     x_bev = (H_TOP - H_BEVEL) * math.tan(math.radians(BEVEL_ANGLE))
     x_bore = L - BORE_DEPTH
     x_cone = x_bore - (R_BORE - R_HOLE) / math.tan(math.radians(CONE_ANGLE / 2))
@@ -183,7 +197,7 @@ def geometry_main_and_left(d2):
     d2.ksLineSeg(x_bore, -R_BORE, x_bore, R_BORE, 1)        # начало расточки
     d2.ksLineSeg(L, -R_BORE, L, R_BORE, 1)                  # кромка расточки на торце
 
-    d2.ksLineSeg(-3, 0, L + 3, 0, 3)                        # осевая
+    O.put_axis_gaps(T, d2, 0, (-3, 11, 16, 35, 40, L + 1.5))      # разрывы под числами Ø8 и Ø14
 
     # ---- вид слева ----
     d2.ksLineSeg(CX - R, 0, CX - R, H_TOP, 1)
@@ -193,54 +207,42 @@ def geometry_main_and_left(d2):
     d2.ksLineSeg(CX - R, H_BEVEL, CX + R, H_BEVEL, 1)       # кромка скоса
     d2.ksCircle(CX, 0, R_HOLE, 1)                           # Ø8
     d2.ksCircle(CX, 0, R_HOLE + CH, 1)                      # фаска
-    d2.ksLineSeg(CX - R - 3, 0, CX + R + 3, 0, 3)           # осевые
-    d2.ksLineSeg(CX, -R - 3, CX, H_TOP + 3, 3)
+    O.put_axis(T, d2, CX - R - 2, 0, CX + R + 2, 0)
+    O.put_axis(T, d2, CX, -R - 3, CX, H_TOP + 3)
 
     return x_bev, x_bore
 
 
 # ---------------------------------------------------------------------------
-def dims(api7, c, view, x_bev, x_bore):
-    sc = api7.ISymbols2DContainer(view)
-    H = const(c, ["ksLinDHorizontal"], 0)
-    V = const(c, ["ksLinDVertical"], 1)
-    DIAM = const(c, ["ksDimSDiameter", "ksDimSDiametr", "ksDimDiameter"], 1)
+def dim_list(x_bore):
+    H, V, deg = "H", "V", {"suffix": "×45°"}
+    return [
+        ("43", 0, -R, L, -(R - CH), L / 2, -22, H, {}),
+        # надписи фасок — внутрь, как на листе (слева до рамки мало места)
+        ("1x45 (отверстие)", 0, -(R_HOLE + CH), CH, -R_HOLE, 7, -15, H, deg),
+        ("1x45 (наружная)", L - CH, -R, L, -(R - CH), L - 8, -15, H, deg),
+        ("32", X_INNER, H_TOP - TOOTH_H, L, R - CH, (X_INNER + L) / 2, 32, H, {}),
+        ("15 (расточка)", x_bore, R_BORE, L, R_BORE, (x_bore + L) / 2, 14, H, {}),
+        ("3", X_INNER, H_TOP - TOOTH_H, X_INNER + TOOTH_W, H_TOP - TOOTH_H, X_INNER + 1.5, 13, H, {}),
+        ("Ø20", L - CH, R, L - CH, -R, 48, 0, V, {"diam": True}),
+        ("Ø14", 39, R_BORE, 39, -R_BORE, 39, 0, V, {"diam": True}),
+        ("Ø8", 15, R_HOLE, 15, -R_HOLE, 15, 0, V, {"diam": True}),
+        ("26", CX - R, H_TOP, CX - R, 0, CX - R - 5, H_TOP / 2, V, {}),
+        ("15 (вид слева)", CX + R, H_BEVEL, CX + R, 0, CX + R + 6, H_BEVEL / 2, V, {}),
+    ]
 
-    def lin(name, x1, y1, x2, y2, x3, y3, orient, diam=False, suffix=None):
-        try:
-            d = sc.LineDimensions.Add()
-            d.X1, d.Y1, d.X2, d.Y2, d.X3, d.Y3 = x1, y1, x2, y2, x3, y3
-            d.Orientation = orient
-            if diam or suffix:
-                t = api7.IDimensionText(d)
-                if diam:
-                    t.Sign = DIAM
-                if suffix:
-                    t.Suffix.Str = suffix
-            d.Update()
-        except Exception:
-            warn("размер " + name)
 
-    lin("43", 0, -R, L, -(R - CH), L / 2, -22, H)
-    lin("1x45 (отверстие)", 0, -(R_HOLE + CH), CH, -R_HOLE, -4, -15, H, suffix="×45°")
-    lin("1x45 (наружная)", L - CH, -R, L, -(R - CH), L + 4, -15, H, suffix="×45°")
-    lin("32", X_INNER, H_TOP - TOOTH_H, L, R - CH, (X_INNER + L) / 2, 32, H)
-    lin("15 (расточка)", x_bore, R_BORE, L, R_BORE, (x_bore + L) / 2, 14, H)
-    lin("3", X_INNER, H_TOP - TOOTH_H, X_INNER + TOOTH_W, H_TOP - TOOTH_H, X_INNER + 1.5, 13, H)
-    lin("Ø20", L - CH, R, L - CH, -R, 48, 0, V, diam=True)
-    lin("Ø14", 39, R_BORE, 39, -R_BORE, 39, 0, V, diam=True)
-    lin("Ø8", 15, R_HOLE, 15, -R_HOLE, 15, 0, V, diam=True)
-    lin("26", CX - R, H_TOP, CX - R, 0, CX - R - 5, H_TOP / 2, V)
-    lin("15 (вид слева)", CX + R, H_BEVEL, CX + R, 0, CX + R + 6, H_BEVEL / 2, V)
+def radius_10(d2, T):
+    a = math.radians(-60)
+    px, py = CX + R * math.cos(a), R * math.sin(a)
+    shelf = (CX + 8.0, -15.0)                               # полка снаружи, как на листе
 
-    # R10
-    try:
-        r = sc.RadialDimensions.Add()
-        r.Xc, r.Yc, r.Radius = CX, 0, R
-        r.Angle = -60
-        r.Update()
-    except Exception:
-        warn("размер R10")
+    def manual():
+        O.line_leader(d2, px, py, shelf[0], shelf[1], "R10", k=1.0 / VIEW_SCALE)
+    if T is None:
+        manual()
+    else:
+        T.radial(CX, 0, R, -60, shelf=shelf, manual_args=manual)
 
 
 def angle_20(kompas, c, d2):
@@ -284,11 +286,18 @@ def make_drawing(kompas, app, api7, c):
     vp.name = "Вид 1"
     d2.ksCreateSheetView(vp, 1)
 
-    x_bev, x_bore = geometry_main_and_left(d2)
-
+    T = None
     try:
         view = doc2d7.ViewsAndLayersManager.Views.ActiveView
-        dims(api7, c, view, x_bev, x_bore)
+        T = O.Tools(kompas, api7, c, d2, view, warn, None, scale=VIEW_SCALE)
+    except Exception:
+        warn("инструменты оформления — " + traceback.format_exc().splitlines()[-1])
+
+    x_bev, x_bore = geometry_main_and_left(d2, T)
+
+    try:
+        O.put_dims(api7, c, view, dim_list(x_bore), warn)
+        radius_10(d2, T)
     except Exception:
         warn("размеры (все) — " + traceback.format_exc().splitlines()[-1])
 
@@ -298,9 +307,11 @@ def make_drawing(kompas, app, api7, c):
         warn("угловой размер 20° (запусти add_angle_20.py и скинь вывод) — "
              + traceback.format_exc().splitlines()[-1])
 
-    fill_stamp(kompas, doc, c, {
-        1: NAME, 2: MARKING, 3: MATERIAL, 6: SCALE_TXT, 110: DEVELOPER, 111: CHECKER,
-    })
+    fill_stamp(kompas, doc, c, stamp_cols())
+    if SPEC_ROUGH:
+        O.spec_rough(api7, doc, SPEC_ROUGH, warn, add_sign=False)
+    if TT:
+        O.tech_demand(api7, doc, TT, warn, numbered=len(TT) > 1)
 
     try:
         doc.SaveAs(DRAWING_PATH)
@@ -376,9 +387,7 @@ def make_iso(kompas, app, api7, c):
     except Exception:
         warn("оси x, y, z на аксонометрии — " + traceback.format_exc().splitlines()[-1])
 
-    fill_stamp(kompas, doc, c, {
-        1: NAME, 2: MARKING, 3: MATERIAL, 6: SCALE_TXT, 110: DEVELOPER, 111: CHECKER,
-    })
+    fill_stamp(kompas, doc, c, stamp_cols())
 
     try:
         doc.SaveAs(ISO_PATH)
