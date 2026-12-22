@@ -82,8 +82,10 @@ SCALE_ISO_TXT = "1:1"
 AXIS_Z, AXIS_X, AXIS_Y = 105.0, 70.0, 95.0
 AXIS_TEXT_H = 5.0
 
-COPY_ISO = ("-z", "-x", "+y")     # ракурс твёрдой копии (как задаётся — в kopiya.py): окном под зажим к зрителю, пластина сверху
+COPY_ISO = ("-x", "+z", "+y")     # ракурс твёрдой копии (как задаётся — в kopiya.py): окно под зажим слева, пластина сверху;
+                                  # окно справа — ("-z", "-x", "+y")
 COPY_BOX = ((0.0, 0.0, -35.0), (50.0, 60.0, 35.0))      # габарит детали в модели, мм
+COPY_ORIGIN = (25.0, 30.0, 0.0)    # оси выходят из середины корпуса (50×60×70)
 COPY_GROUP = "ИДЭУ Гр. 2210"       # графа 9 на твёрдой копии — как на образце
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -580,7 +582,7 @@ def make_copy(kompas, app, api7, c):
     """твёрдая копия: затенённая изометрия, оси, текст и штамп (масса пустая — как на образце)."""
     Q.make_sheet(kompas, app, api7, c, warn, new_drawing, fill_stamp, MODEL_PATH, "korpus.py", ISO_PATH, MARKING,
                  COPY_ISO, COPY_BOX, {1: NAME, 2: MARKING, 3: MATERIAL, 6: "1:1", 9: COPY_GROUP,
-                                      110: DEVELOPER, 111: CHECKER})
+                                      110: DEVELOPER, 111: CHECKER}, COPY_ORIGIN)
 
 
 def main():

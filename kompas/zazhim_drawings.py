@@ -58,6 +58,7 @@ CX = 68.0                     # центр вида слева (в мм моде
 COPY_ISO = ("+z", "+x", "+y")     # ракурс твёрдой копии (как задаётся — в kopiya.py): крюком вверх, расточкой к зрителю;
                                   # стоймя, расточкой вверх — ("+y", "+z", "+x")
 COPY_BOX = ((0.0, -10.0, -10.0), (43.0, 26.0, 10.0))      # габарит детали в модели, мм
+COPY_ORIGIN = (21.5, 0.0, 0.0)     # оси выходят из середины зажима (длина 43), с оси цилиндра
 COPY_GROUP = "ИДЭУ Гр. 2210"       # графа 9 на твёрдой копии — как на образце
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -325,7 +326,7 @@ def make_iso(kompas, app, api7, c):
     """твёрдая копия: затенённая изометрия, оси, текст и штамп (масса пустая — как на образце)."""
     Q.make_sheet(kompas, app, api7, c, warn, new_drawing, fill_stamp, MODEL_PATH, "zazhim.py", ISO_PATH, MARKING,
                  COPY_ISO, COPY_BOX, {1: NAME, 2: MARKING, 3: MATERIAL, 6: "1:1", 9: COPY_GROUP,
-                                      110: DEVELOPER, 111: CHECKER})
+                                      110: DEVELOPER, 111: CHECKER}, COPY_ORIGIN)
 
 
 def main():
