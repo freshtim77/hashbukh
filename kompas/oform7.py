@@ -836,6 +836,31 @@ class Tools(object):
                 manual_args()
             return False
 
+    def half_diam(self, x, y0, y_end, value, manual_args=None):
+        """диаметр, видимый только в половине разреза: размер с обрывом (стрелка одна, линия заходит за ось)."""
+        d = None
+        try:
+            d = self.sc.BreakLineDimensions.Add()
+            d.X1, d.Y1, d.X2, d.Y2, d.X3, d.Y3 = x, y0, x, y0, x, y_end
+            t = self.api7.IDimensionText(d)
+            t.Sign = 1                                   # Ø
+            t.AutoNominalValue = False
+            t.NominalValue = float(value)                # само число КОМПАС тут померить не может
+            if not d.Update():
+                raise RuntimeError("Update() = False")
+            if abs(float(self.api7.IDimensionText(d).NominalValue) - value) > 1e-6:
+                raise RuntimeError("число не записалось")
+            r = self._view_rect(d)
+            if not (self._inside(r, x, y0, 1.0) and r[3] - r[1] < 3 * abs(y_end - y0)):
+                raise RuntimeError("встал не туда: габарит {:.1f},{:.1f}..{:.1f},{:.1f}".format(*r))
+            return True
+        except Exception:
+            self.warn("размер Ø{:g} с обрывом через инструмент не вышел ({}) — нарисован линиями".format(value, _last()))
+            self._drop(d)
+            if manual_args is not None:
+                manual_args()
+            return False
+
     def chamfer(self, p1, p2, shelf, right=True, manual_args=None):
         """размер фаски 45° инструментом «Линейный размер» (вкладка «Размеры»): мерится катет фаски
         между p1 и p2 (по горизонтали), к значению — «×45°», надпись на полке от точки shelf."""
@@ -958,6 +983,22 @@ def put_radius(T, d2, xc, yc, r, ang, shelf, under=None, right=True):
         manual()
     else:
         T.radial(xc, yc, r, ang, under=under, shelf=shelf, shelf_right=right, manual_args=manual)
+
+
+def put_half_diam(T, d2, x, y0, y_end, value):
+    """размер Ø с обрывом: стрелка в (x, y0), линия вертикально до (x, y_end), число вдоль линии слева."""
+    def manual():
+        k = _k(T)
+        up = 1 if y_end > y0 else -1
+        d2.ksLineSeg(x, y0, x, y_end, 2)
+        for dx in (0.8, -0.8):
+            d2.ksLineSeg(x, y0, x + dx * k, y0 + up * 4 * k, 2)
+        s = plain_text("Ø{:g}".format(value))
+        d2.ksText(x - 0.8 * k, y0 + up * 5 * k, 90, H_NOTE, 1, 0, s.replace("диам. ", "Ø"))
+    if T is None:
+        manual()
+    else:
+        T.half_diam(x, y0, y_end, value, manual_args=manual)
 
 
 def put_rough(T, d2, x, y, value):

@@ -224,6 +224,7 @@ def dim_list(x_bore):
         ("32", X_INNER, H_TOP - TOOTH_H, L, R - CH, (X_INNER + L) / 2, 32, H, {}),
         ("15 (расточка)", x_bore, R_BORE, L, R_BORE, (x_bore + L) / 2, 14, H, {}),
         ("3", X_INNER, H_TOP - TOOTH_H, X_INNER + TOOTH_W, H_TOP - TOOTH_H, X_INNER + 1.5, 13, H, {}),
+        ("8", X_INNER + TOOTH_W, H_TOP, X_INNER + TOOTH_W, H_TOP - TOOTH_H, X_INNER + TOOTH_W + 7, 22, V, {}),
         ("Ø20", L - CH, R, L - CH, -R, 48, 0, V, {"diam": True}),
         ("Ø14", 39, R_BORE, 39, -R_BORE, 39, 0, V, {"diam": True}),
         ("Ø8", 15, R_HOLE, 15, -R_HOLE, 15, 0, V, {"diam": True}),

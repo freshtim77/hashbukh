@@ -8,9 +8,10 @@
   никаких втулок/штифтов/винтов в пластине нет — она приварена, отверстия остаются пустыми.
 
 перед запуском рядом со скриптом должны лежать модели (их делают прошлые скрипты):
-  "05.054.001 Корпус.m3d"  (korpus.py)
+  "04.054.001 Корпус.m3d"  (korpus.py)
   "04.054.003 Зажим.m3d"   (zazhim.py)
   "04.054.002 Винт.m3d"    (vint.py)
+имена файлов берутся из этих же скриптов, поэтому korpus.py, zazhim.py и vint.py тоже должны лежать рядом.
 
 запуск:  python sborka.py
 
@@ -25,14 +26,16 @@ import os
 import sys
 import traceback
 
+import korpus
+import vint
+import zazhim
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 ASM_NAME = "Кондуктор"
 ASM_MARKING = "04.054.000"        # ПРОВЕРЬ обозначение сборки
 
-KORPUS = os.path.join(HERE, "05.054.001 Корпус.m3d")
-ZAZHIM = os.path.join(HERE, "04.054.003 Зажим.m3d")
-VINT = os.path.join(HERE, "04.054.002 Винт.m3d")
+KORPUS, ZAZHIM, VINT = [os.path.join(HERE, "{} {}.m3d".format(m.MARKING, m.NAME)) for m in (korpus, zazhim, vint)]
 
 problems = []
 
