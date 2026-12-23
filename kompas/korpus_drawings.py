@@ -203,7 +203,9 @@ def front_view(d2, T=None):
         ("2,5x45 (переход Ø5-Ø10)", XC5, HY + R5, XCB, HY + R10, XC5, BODY_H + 20, H, {"suffix": "×45°"}),
         ("10 (уступ)", 0, BASE_H, XS, BODY_H, XS / 2, BODY_H + 20, H, {}),
         # слева
-        ("Ø5", XS, HY - R5, XS, HY + R5, -12, HY, V, {"diam": True}),
+        # паз 2x3 — оба размера здесь, где он виден целиком (ГОСТ 2.307, 5.32); Ø5 — внутри отверстия, на полке
+        ("2", XS, HY - RS, XS, HY + RS, -12, HY, V, {}),
+        ("Ø5", 21, HY - R5, 21, HY + R5, 21, HY, V, {"diam": True, "shelf": (30.0, BODY_H + 6), "right": True}),
         ("Ø20", X0, AY - RB, X0, AY + RB, -12, AY, V, {"diam": True}),
         # справа
         ("Ø10", L, HY - R10, L, HY + R10, L + 12, HY, V, {"diam": True}),
@@ -315,21 +317,25 @@ def left_view(d2, T=None):
     O.put_axis(T, d2, d5, V_BOT - TIP - 1.5, d5, BODY_H + 3)
 
     # осевые
-    O.put_axis(T, d2, 0, -4, 0, BODY_H + 4)
+    O.put_axis(T, d2, 0, -4, 0, BODY_H + 2.5)
     O.put_axis(T, d2, -RB - 3, AY, RB + 3, AY)
     O.put_axis(T, d2, -5, HY, 5, HY)
 
-    # M6 — на полке, от оси отверстия: резьба × длина резьбы - глубина сверления / фаска (ГОСТ 2.318, тип 7)
-    O.put_leader(T, d2, m6, BODY_H, -28, 57, "M6{}×{:g}-{:g}/{:g}×45°".format(THREAD_TOL, M6_THREAD, V_DEPTH, CH6),
-                 "4 отв.", right=False, arrow=False)
+    # фаска на листе 1 мм — на полке, выноской от её кромки (ГОСТ 2.307, 5.44)
+    O.put_leader(T, d2, m6 + R6 + CH6, BODY_H, -8.5, BODY_H + 4.5, "{:g}×45°".format(CH6))
 
     return [
-        ("44", -W, BODY_H, W, BODY_H, 0, BODY_H + 24, H, {}),
-        ("Ø5", d5 - r, BODY_H, d5 + r, BODY_H, d5, BODY_H + 12, H,
-         {"diam": True, "suffix": "H7×{:g}".format(V_DEPTH), "under": "2 отв.", "shelf": (W + 4.0, BODY_H + 12), "right": True}),
-        # слева — уступ и паз, справа — цепочка 20+20, чтобы выносные не пересекали размерные линии
-        ("35", -ZB, 0, -W, STEP_H, -44, STEP_H / 2, V, {}),
-        ("2", -W, HY - RS, -W, HY + RS, -54, HY, V, {}),
+        ("44", -W, BODY_H, W, BODY_H, 0, BODY_H + 26, H, {}),
+        # глубины — размерными линиями от верхней плоскости: резьба, сверление; конус от сверла в глубину не входит
+        ("M6", m6 - R6_MAJ, BODY_H, m6 + R6_MAJ, BODY_H, m6, BODY_H + 14, H,
+         {"prefix": "M", "suffix": THREAD_TOL, "under": "4 отв.", "shelf": (-W - 4.0, BODY_H + 14), "right": False}),
+        ("8 (резьба M6)", m6 - R6_MAJ, M6_END, -W, BODY_H, -32, BODY_H - M6_THREAD / 2, V, {"inside": True}),
+        ("10 (сверление M6)", m6 - R6, V_BOT, -W, BODY_H, -41, BODY_H - V_DEPTH / 2, V, {}),
+        ("Ø5", d5 - r, BODY_H, d5 + r, BODY_H, d5, BODY_H + 14, H,
+         {"diam": True, "suffix": "H7", "under": "2 отв.", "shelf": (W + 4.0, BODY_H + 14), "right": True}),
+        ("10 (глубина Ø5)", d5 + r, V_BOT, W, BODY_H, 34, BODY_H - V_DEPTH / 2, V, {}),
+        # слева — уступ, справа — цепочка 20+20, чтобы выносные не пересекали размерные линии
+        ("35", -ZB, 0, -W, STEP_H, -46, STEP_H / 2, V, {}),
         ("20 (ось)", ZF, 0, RB + 3, AY, 66, AY / 2, V, {}),
         ("20 (Ø5)", RB + 3, AY, W, HY, 66, (AY + HY) / 2, V, {}),
         ("6", GB, 0, GT, GH, 44, GH / 2, V, {}),

@@ -1052,7 +1052,7 @@ def dim_layout(dim, k=1.0):
     gap = (hi - lo) * k
     num = ("%g" % round(hi - lo, 3)).replace(".", ",")
     txt = ("Ø" if opt.get("diam") else opt.get("prefix", "")) + num + opt.get("suffix", "")
-    outside = gap < ARROW_OUT
+    outside = gap < ARROW_OUT and not opt.get("inside")
     if opt.get("shelf"):
         return txt, outside, opt["shelf"], opt.get("right", True)
     if gap >= max(text_w(txt), text_w(opt.get("under", ""))) + 1.5:
@@ -1066,7 +1066,8 @@ def dim_layout(dim, k=1.0):
 
 def put_dims(api7, c, view, dims, warn, scale=1.0):
     """линейные размеры. dims — список (имя, x1, y1, x2, y2, x3, y3, "H"/"V", опции).
-    опции: diam, prefix, suffix, under (строка под линией); shelf=(x, y) и right — надпись на полке.
+    опции: diam, prefix, suffix, under (строка под линией); shelf=(x, y) и right — надпись на полке;
+    inside — стрелки внутрь, даже если зазор чуть меньше ARROW_OUT.
     число, которое не влезает между выносными, само уходит на полку — см. dim_layout."""
     sc = api7.ISymbols2DContainer(view)
     orient = {"H": getattr(c, "ksLinDHorizontal", 1), "V": getattr(c, "ksLinDVertical", 2)}

@@ -130,15 +130,23 @@ def section_view(d2, T=None):
     O.put_axis(T, d2, X_EX, -HB - 2, X_EX, T_ + 2)
     for x in (X_D5,) + X_M6:
         O.put_axis(T, d2, x, -2, x, T_ + 2)
-    d2.ksText(12.0, T_ + 4.0, 0, O.H_POS, 1, 0, "А–А")
-    # отверстия — на полках от оси (ГОСТ 2.318): диаметр / цековка × глубина, диаметр / фаска
-    O.put_leader(T, d2, X_EX, T_, 4.7, 15.0, "Ø{}/{}×45°".format(num(P.D_CSK), num(CSK)), "2 отв.",
-                 right=False, arrow=False)
-    O.put_leader(T, d2, X_M6[0], T_, 21.5, 18.0, "Ø{}/Ø{}×{}".format(num(P.CL_D), num(P.CB_D), num(HCB)), "4 отв.",
-                 arrow=False)
-    O.put_leader(T, d2, X_D5, T_, 42.5, 18.0, "Ø5H7/Ø{}×{}".format(num(P.PIN_CB_D), num(HPC)), "2 отв.", arrow=False)
+    d2.ksText(20.0, T_ + 11.0, 0, O.H_POS, 1, 0, "А–А")
+    # отверстия — обычными размерами: диаметры сверху и снизу, глубины цековок — размерными линиями справа
+    up, dn = T_ + 7, -5
     return [
-        ("10", 0, 0, 0, T_, -5, T_ / 2, K.V, {}),
+        ("Ø4", X_EX - R4, T_ - CSK, X_EX + R4, T_ - CSK, X_EX, up, K.H,
+         {"diam": True, "under": "2 отв.", "shelf": (X_EX - R4 - 4, up), "right": False}),
+        ("Ø11", X_M6[0] - RCB, T_, X_M6[0] + RCB, T_, X_M6[0], up, K.H, {"diam": True}),
+        ("Ø9", X_D5 - RPC, T_, X_D5 + RPC, T_, X_D5, up, K.H, {"diam": True}),
+        ("Ø5", X_D5 - R5, 0, X_D5 + R5, 0, X_D5, dn, K.H,
+         {"diam": True, "suffix": "H7", "under": "2 отв.", "shelf": (X_D5 - R5 - 3, dn), "right": False}),
+        ("Ø6,6", X_M6[1] - RCL, 0, X_M6[1] + RCL, 0, X_M6[1], dn, K.H,
+         {"diam": True, "under": "4 отв.", "shelf": (X_M6[1] + RCL + 3, dn), "right": True}),
+        ("1,5x45", X_EX - R4, T_ - CSK, 0, T_, -4, T_ - CSK / 2, K.V,
+         {"suffix": "×45°", "shelf": (-6.5, T_ - CSK / 2), "right": False}),
+        ("3", X_D5 + RPC, T_ - HPC, L, T_, L + 5, T_ - HPC / 2, K.V, {}),
+        ("6", X_M6[1] + RCB, T_ - HCB, L, T_, L + 10, T_ - HCB / 2, K.V, {}),
+        ("10", L, 0, L, T_, L + 15, T_ / 2, K.V, {}),
         ("8", 0, 0, X_EX - RB, -HB, -5, -HB / 2, K.V, {}),
         ("Ø7", X_EX - RB, -HB, X_EX + RB, -HB, X_EX, -HB - 4.5, K.H,
          {"diam": True, "under": "2 места", "shelf": (X_EX + RB + 5, -HB - 4.5), "right": True}),
