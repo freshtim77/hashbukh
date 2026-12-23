@@ -164,9 +164,23 @@ def top_view(d2, T=None):
             O.put_centre(T, d2, x, vy, rc + 1.0 if rc != RPC else rc + 0.8)
     O.put_axis(T, d2, -2, 0, L + 2, 0)
 
-    O.put_leader(T, d2, X_EX, -Z_SMALL, 12.0, -3.5, "Ø{}".format(num(P.D_SMALL)), "2 отв.", arrow=False)
-    O.put_radius(T, d2, RP, W - RP, RP, 135, (-3.0, 23.5), under="2 места", right=False)
-    O.put_cut(T, d2, (-12.5, -ROW), (66.0, -ROW), "А")
+    def d3_note():
+        args = (T, d2, X_EX, -Z_SMALL, 12.0, -3.5, "Ø{}".format(num(P.D_SMALL)), "2 отв.")
+        try:
+            O.put_leader(*args, arrow=False)
+        except TypeError:                            # рядом лежит старый oform7.py — он умеет только со стрелкой
+            O.put_leader(*args)
+            print("  (oform7.py старый: выноска Ø3 вышла со стрелкой, возьми свежий файл из архива)")
+
+    # надписи — по одной: если какая-то не вышла, размеры вида всё равно встанут
+    for what, put in (
+            ("Ø3", d3_note),
+            ("R5", lambda: O.put_radius(T, d2, RP, W - RP, RP, 135, (-3.0, 23.5), under="2 места", right=False)),
+            ("линия разреза А–А", lambda: O.put_cut(T, d2, (-12.5, -ROW), (66.0, -ROW), "А"))):
+        try:
+            put()
+        except Exception:
+            warn("{} на виде сверху — {}".format(what, traceback.format_exc().splitlines()[-1]))
     return [
         ("6", 0, -W + RP, X_EX, -ROW, X_EX / 2, -27, K.H, {}),
         ("11", X_M6[0], -ROW, X_D5, -ROW, (X_M6[0] + X_D5) / 2, -27, K.H, {}),
