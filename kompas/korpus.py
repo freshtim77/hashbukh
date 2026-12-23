@@ -1,16 +1,16 @@
 # -*- coding: utf-8 -*-
 """
-Корпус (с приваренной сверху пластиной) — 3D-модель в КОМПАС-3D v24.
+Корпус — 3D-модель в КОМПАС-3D v24.
 
 запуск:  python korpus.py
 сохраняет "<обозначение> Корпус.m3d" рядом со скриптом.
 
 система координат модели:
   ось X — ось расточки Ø20 (x=0 — левый торец основания, x=50 — правый торец с M8),
-  ось Y — вверх (y=0 — низ основания, y=50 — верх корпуса, y=60 — верх пластины),
+  ось Y — вверх (y=0 — низ основания, y=50 — верх корпуса, на него ложится пластина),
   ось Z — поперёк (z=0 — ось расточки, +Z — к нам, на виде спереди).
 
-зажим, винт и штифты в пластине НЕ строятся — только сам корпус + пластина.
+пластина сверху — отдельная деталь (plastina.py), она крепится винтами М6 и штифтами Ø5.
 """
 
 import math
@@ -36,13 +36,6 @@ STEP_X = 10.0             # верхняя часть корпуса начин�
 STEP_H = 35.0             # высота уступа
 BODY_H = 50.0             # верх корпуса (как на чертеже: 50)
 
-# приваренная пластина (её нет на старом чертеже — снята по фоткам)
-PLATE_T = 10.0            # толщина пластины
-PLATE_L = 50.0            # длина вдоль оси (замер штангенциркулем: 50,0)
-PLATE_W = 44.0            # ширина (замер ~45, взял заподлицо с корпусом 44)
-PLATE_R = 5.0             # скругление двух левых углов пластины
-TOP = BODY_H + PLATE_T    # верх детали = 60
-
 # расточка вдоль оси (вид спереди, разрез)
 AXIS_Y = 20.0             # ось расточки от низа
 BORE_D = 20.0
@@ -59,27 +52,21 @@ D2_MID = 5.0              # Ø5 насквозь
 D2_CB = 10.0              # Ø10 с правого торца
 D2_CB_L = 7.0             # глубина Ø10
 
-# вертикальные отверстия (сверху, через пластину в корпус)
+# вертикальные отверстия сверху: M6 под винты и Ø5 под штифты пластины
 HOLE_ROW_Z = 15.0         # ряды ±15 (между рядами 30)
 X_M6 = (19.0, 41.0)       # M6 4 отв. (между ними 22)
 X_D5 = 30.0               # Ø5 2 отв. (20 от правого торца)
-V_DEPTH = 20.0            # глубина от верха пластины (10 пластина + 10 корпус)
-M6_D = 6.0                # резьба — в корпусе, глубина 10
+V_DEPTH = 10.0            # глубина сверления от верха корпуса
+M6_THREAD = 8.0           # глубина резьбы M6 (на чертеже; в модели условная резьба на всё отверстие)
+M6_D = 6.0
 M6_DRILL = 5.0
-M6_CH = 1.0               # фаска 1x45 на входе в корпус
-CB_D, CB_H = 9.0, 6.0     # в пластине над M6: цековка Ø9 глубиной 6 (по фотке и ручной СБ)
-CL_D = 7.0                # и дальше Ø7 насквозь
-
-# доп. отверстия в пластине (только в пластине, над уступом)
-X_EXTRA = 6.0             # от левого торца
-D_CSK = 4.0               # Ø4 с зенковкой, 2 отв. (в рядах ±15)
-CSK = 1.5                 # зенковка 1,5x45 -> Ø7 сверху
-D_SMALL = 3.0             # Ø3, 2 отв.
-SMALL_Z = 6.5             # ±6,5 (между ними 13)
+M6_CH = 1.0               # фаска 1x45 на входе (карандашная пометка на листе)
+PIN_D = 5.0               # отверстия под штифты
 
 NAME = "Корпус"
 # обозначение берётся отсюда во все скрипты (чертёж, сборка, СБ, спецификация) — менять только здесь.
-# у зажима и винта 04.054.003 и 04.054.002, на кондукторе краской «54», поэтому корпус — 04.054.001
+# у зажима и винта 04.054.003 и 04.054.002, на кондукторе краской «54», поэтому корпус — 04.054.001,
+# а пластина — следующий свободный номер, 04.054.004 (он в plastina.py)
 MARKING = "04.054.001"
 MATERIAL = "Сталь 10 ГОСТ 1050-2013"
 DENSITY = 7.85
@@ -249,6 +236,25 @@ def detect_axes(kompas, c3):
     return res
 
 
+def drill(part, c3, ax, z_abs, profiles, y_low, y_high):
+    """вертикальные отверстия с осями в плоскости z=z_abs. profiles — [(x оси, контур половины отверстия)].
+    каждое отверстие — свой эскиз со своей осью: если в одном эскизе несколько осей, компас крутит все профили
+    вокруг одной из них и получаются кольцевые проточки по всей детали."""
+    for forward in (True, False):           # направление смещения — чтобы плоскость встала на нужный z
+        zs, xs, ys = ax["off"][forward]
+        if (z_abs > 0) == (zs > 0):
+            break
+    pl = offset_plane(part, c3, part.GetDefaultEntity(c3.o3d_planeXOY), abs(z_abs), forward)
+    for xc, pts in profiles:
+        sketch, sk = sketch_on(part, c3, pl)
+        d2 = sk.BeginEdit()
+        d2.ksLineSeg(xc * xs, y_low * ys, xc * xs, y_high * ys, 3)
+        pts = [p for i, p in enumerate(pts) if p != pts[i - 1]]          # без отрезков нулевой длины
+        poly(d2, [(x * xs, y * ys) for x, y in pts])
+        sk.EndEdit()
+        revolve(part, c3, sketch)
+
+
 # ---------------------------------------------------------------------------
 def build(kompas, c, c3, ax):
     doc = kompas.Document3D()
@@ -263,35 +269,12 @@ def build(kompas, c, c3, ax):
     sk.EndEdit()
     extrude(part, c3, sketch, BASE_Z, BASE_Z)
 
-    # ---------- 2. корпус с уступом + приваренная пластина (одним контуром) ----------
+    # ---------- 2. корпус с уступом ----------
     sketch, sk = sketch_on(part, c3, xoy)
     d2 = sk.BeginEdit()
-    poly(d2, [
-        (0, BASE_H), (BASE_L, BASE_H), (BASE_L, TOP), (BASE_L - PLATE_L, TOP),
-        (BASE_L - PLATE_L, BODY_H), (STEP_X, BODY_H), (STEP_X, STEP_H), (0, STEP_H),
-    ])
+    poly(d2, [(0, BASE_H), (BASE_L, BASE_H), (BASE_L, BODY_H), (STEP_X, BODY_H), (STEP_X, STEP_H), (0, STEP_H)])
     sk.EndEdit()
     extrude(part, c3, sketch, BODY_W / 2, BODY_W / 2)
-    if PLATE_W != BODY_W:
-        warn("PLATE_W отличается от BODY_W — пластина построена шириной корпуса")
-
-    # скругление левых углов пластины
-    try:
-        ent = part.NewEntity(c3.o3d_fillet)
-        fd = ent.GetDefinition()
-        fd.radius = PLATE_R
-        fd.tangent = False
-        edges = fd.array()
-        for z in (BODY_W / 2, -BODY_W / 2):
-            col = part.EntityCollection(c3.o3d_edge)
-            col.SelectByPoint(BASE_L - PLATE_L, BODY_H + PLATE_T / 2, z)
-            if col.GetCount() != 1:
-                raise RuntimeError("не нашёл ребро пластины")
-            edges.Add(col.First())
-        if not ent.Create():
-            raise RuntimeError("Create() = False")
-    except Exception as e:
-        warn("скругление R{:g} углов пластины ({}) — сделай руками".format(PLATE_R, e))
 
     # ---------- 3. паз снизу (трапеция 44/32, глубина 6), сквозной вдоль оси ----------
     yoz = part.GetDefaultEntity(c3.o3d_planeYOZ)
@@ -359,59 +342,27 @@ def build(kompas, c, c3, ax):
     sk.EndEdit()
     extrude(part, c3, sketch, BODY_W / 2 + 1, BODY_W / 2 + 1, cut=True)
 
-    # ---------- 6. вертикальные отверстия (через пластину в корпус) ----------
+    # ---------- 6. вертикальные отверстия: M6 под винты и Ø5 под штифты ----------
     tip = (M6_DRILL / 2) / math.tan(math.radians(59))
-    y_bot = TOP - V_DEPTH
+    y_bot = BODY_H - V_DEPTH
     y_wall = (y_bot + BODY_H) / 2           # точка на стенке отверстия под резьбу M6
 
-    def hole_profile(xc, kind):
-        if kind == "m6":
-            r, r7, r9 = M6_DRILL / 2, CL_D / 2, CB_D / 2
-            return [(xc, TOP + 1), (xc + r9, TOP + 1), (xc + r9, TOP - CB_H), (xc + r7, TOP - CB_H),
-                    (xc + r7, BODY_H), (xc + r + M6_CH, BODY_H), (xc + r, BODY_H - M6_CH),
+    def m6(xc):
+        r = M6_DRILL / 2
+        return xc, [(xc, BODY_H + 1), (xc + r + M6_CH, BODY_H + 1), (xc + r + M6_CH, BODY_H), (xc + r, BODY_H - M6_CH),
                     (xc + r, y_bot), (xc, y_bot - tip)]
-        if kind == "d5":
-            r = 2.5
-            return [(xc, TOP + 1), (xc + r, TOP + 1), (xc + r, y_bot), (xc, y_bot - tip)]
-        if kind == "csk":
-            r = D_CSK / 2
-            return [(xc, TOP + 1), (xc + r + CSK + 1, TOP + 1), (xc + r + CSK, TOP),
-                    (xc + r, TOP - CSK), (xc + r, BODY_H - 1), (xc, BODY_H - 1)]
-        r = D_SMALL / 2
-        return [(xc, TOP + 1), (xc + r, TOP + 1), (xc + r, BODY_H - 1), (xc, BODY_H - 1)]
 
-    def holes_in_plane(z_abs, items):
-        # выбираем направление смещения так, чтобы плоскость встала на нужный z
-        for forward in (True, False):
-            zs, xs, ys = ax["off"][forward]
-            if (z_abs > 0) == (zs > 0):
-                break
-        pl = offset_plane(part, c3, xoy, abs(z_abs), forward)
-        # ВАЖНО: каждое отверстие — свой эскиз со своей осью. если в одном эскизе несколько осей,
-        # компас крутит все профили вокруг одной из них и получаются кольцевые проточки по всему корпусу
-        for xc, kind in items:
-            sketch, sk = sketch_on(part, c3, pl)
-            d2 = sk.BeginEdit()
-            d2.ksLineSeg(xc * xs, (y_bot - 5) * ys, xc * xs, (TOP + 5) * ys, 3)
-            pts = hole_profile(xc, kind)
-            pts = [p for i, p in enumerate(pts) if p != pts[i - 1]]      # без отрезков нулевой длины
-            poly(d2, [(x * xs, y * ys) for x, y in pts])
-            sk.EndEdit()
-            revolve(part, c3, sketch)
+    def pin(xc):
+        r = PIN_D / 2
+        return xc, [(xc, BODY_H + 1), (xc + r, BODY_H + 1), (xc + r, y_bot), (xc, y_bot - tip)]
 
-    row = [(X_M6[0], "m6"), (X_D5, "d5"), (X_M6[1], "m6"), (X_EXTRA, "csk")]
     for z in (HOLE_ROW_Z, -HOLE_ROW_Z):
         try:
-            holes_in_plane(z, row)
+            drill(part, c3, ax, z, [m6(X_M6[0]), pin(X_D5), m6(X_M6[1])], y_bot - 5, BODY_H + 5)
             if count_faces(part, c3, X_M6[0] + M6_DRILL / 2, y_wall, z) != 1:
                 warn("отверстия в ряду z={} — проверь, что встали на свои места".format(z))
         except Exception:
             warn("отверстия в ряду z={} — {}".format(z, traceback.format_exc().splitlines()[-1]))
-    for z in (SMALL_Z, -SMALL_Z):
-        try:
-            holes_in_plane(z, [(X_EXTRA, "small")])
-        except Exception:
-            warn("отверстие Ø3 z={}".format(z))
 
     # ---------- 7. условная резьба M6 (4 шт.) и M8 ----------
     def cosmetic_thread(point, d, p, what):

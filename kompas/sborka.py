@@ -3,15 +3,16 @@
 Кондуктор — 3D-сборка в КОМПАС-3D v24.
 
 что делает:
-  собирает "<обозначение> Кондуктор.a3d" из трёх деталей:
-       1 корпус (с приваренной пластиной, отверстия сверху пустые), 2 зажим, 3 винт.
-  никаких втулок/штифтов/винтов в пластине нет — она приварена, отверстия остаются пустыми.
+  собирает "<обозначение> Кондуктор.a3d": корпус, винт, зажим, пластина
+  и крепёж пластины — 4 винта М6 и 2 штифта Ø5 (стандартные изделия).
 
-перед запуском рядом со скриптом должны лежать модели (их делают прошлые скрипты):
-  "04.054.001 Корпус.m3d"  (korpus.py)
-  "04.054.003 Зажим.m3d"   (zazhim.py)
-  "04.054.002 Винт.m3d"    (vint.py)
-имена файлов берутся из этих же скриптов, поэтому korpus.py, zazhim.py и vint.py тоже должны лежать рядом.
+перед запуском рядом со скриптом должны лежать модели:
+  "04.054.001 Корпус.m3d"          (korpus.py)
+  "04.054.002 Винт.m3d"            (vint.py)
+  "04.054.003 Зажим.m3d"           (zazhim.py)
+  "04.054.004 Пластина.m3d"        (plastina.py)
+  "Винт М6х10 ГОСТ 1491-80.m3d" и "Штифт 5х18 ГОСТ 3128-70.m3d"   (standart.py)
+имена файлов берутся из этих же скриптов, поэтому они тоже должны лежать рядом.
 
 запуск:  python sborka.py
 
@@ -20,6 +21,8 @@
         внутренняя грань крюка прижата к торцу корпуса x = 5;
   винт  головкой влево, конец резьбы на x = 50 (заподлицо с правым торцом),
         буртик упирается в торец зажима;
+  пластина лежит на корпусе (y = 50), заподлицо с ним по бокам и справа;
+  винты М6 головками на дне цековок пластины, штифты утоплены на 1 мм — места заданы в standart.py.
 """
 
 import os
@@ -27,6 +30,8 @@ import sys
 import traceback
 
 import korpus
+import plastina
+import standart
 import vint
 import zazhim
 
@@ -35,7 +40,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ASM_NAME = "Кондуктор"
 ASM_MARKING = "04.054.000"        # ПРОВЕРЬ обозначение сборки
 
-KORPUS, ZAZHIM, VINT = [os.path.join(HERE, "{} {}.m3d".format(m.MARKING, m.NAME)) for m in (korpus, zazhim, vint)]
+KORPUS, ZAZHIM, VINT, PLASTINA = [os.path.join(HERE, "{} {}.m3d".format(m.MARKING, m.NAME))
+                                  for m in (korpus, zazhim, vint, plastina)]
 
 problems = []
 
@@ -115,6 +121,12 @@ def build_assembly(kompas, app, api7, c3):
     insert(kompas, app, api7, c3, adoc, ZAZHIM, (-6, 20, 0))
     # 3 винт: его ось X смотрит от конца резьбы к головке -> в сборке влево (-X), конец на x = 50
     insert(kompas, app, api7, c3, adoc, VINT, (50, 20, 0), ax_x=(-1, 0, 0), ax_y=(0, 1, 0))
+    # 4 пластина: лежит на корпусе
+    insert(kompas, app, api7, c3, adoc, PLASTINA, (0, korpus.BODY_H, 0))
+    # стандартные изделия: винты М6 и штифты
+    for item in standart.ITEMS:
+        for place in item.places:
+            insert(kompas, app, api7, c3, adoc, item.path, place)
 
     try:
         top = adoc.GetPart(c3.pTop_Part)
