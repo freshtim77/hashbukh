@@ -55,6 +55,9 @@ ARROW_L, ARROW_W = 5.0, 1.6     # стрелка оси, мм
 CENTER = (112.5, 172.0)         # куда ставится середина картинки вместе с осями, мм листа
 FIELD = (25.0, 85.0, 200.0, 274.0)      # куда всё это должно влезть: x1, y1, x2, y2, мм листа
 
+SHOT_DPI = 300                  # чёткость снимка окна (КОМПАС снимает модель в масштабе 1:1)
+SAME = 0.95                     # насколько силуэт снимка должен совпасть с расчётным. у верного ракурса
+                                # 0,96…0,99 (мешает обводка в 1 точку, у тонкого винта сильнее), у чужих до 0,93
 SS = 2                          # сглаживание своего рендера
 PX_MM = 10.0                    # точек на мм у своего рендера (254 точки на дюйм)
 LINE_MM = 0.18                  # толщина рёбер на картинке
@@ -382,7 +385,7 @@ def cut_part(path, want):
             b = want.mask[v * want.w + u] if 0 <= u < want.w and 0 <= v < want.h else 0
             both += a & b
             any_ += a | b
-    if both < 0.975 * any_:
+    if both < SAME * any_:
         raise RuntimeError("силуэт на снимке совпал только на {:.0f}%".format(100.0 * both / max(1, any_)))
     pix = bytearray(b"\xff") * (W * H)
     for y, s in isl.items():
@@ -450,7 +453,19 @@ def snapshot(d3, iso, want, folder):
             setattr(d3, name, val)
         except Exception:
             pass
-    views, err, shot = d3.GetViewProjectionCollection(), "ракурс не поставился", 0
+
+    def shoot():
+        shots.append(1)
+        path = os.path.join(folder, "okno_{}.bmp".format(len(shots)))
+        rp = d3.RasterFormatParam()
+        rp.Init()
+        rp.format, rp.colorBPP, rp.greyScale = BMP, 24, False
+        rp.extResolution, rp.extScale = SHOT_DPI, 1.0
+        if not d3.SaveAsToRasterFormat(path, rp) or not os.path.exists(path):
+            raise RuntimeError("КОМПАС не сохранил снимок")
+        return cut_part(path, want)
+
+    views, errs, shots = d3.GetViewProjectionCollection(), [], []
     m = screen_axes(iso)
     back = [list(r) for r in zip(*m)]                       # если КОМПАС понимает оси наоборот
     ways = [lambda: _by_scheme(views, iso)] if iso in SCHEME else []
@@ -459,26 +474,19 @@ def snapshot(d3, iso, want, folder):
     for way in ways:
         try:
             if not way():
-                continue
+                raise RuntimeError("ракурс не поставился")
+            d3.ZoomPrevNextOrAll(2)
         except Exception:
-            err = _last().split(": ", 1)[-1]
+            errs.append(_last().split(": ", 1)[-1])
             continue
-        d3.ZoomPrevNextOrAll(2)
         for pause in (0.7, 1.5):                            # поворот вида в КОМПАСе плавный — ждём
             time.sleep(pause)
-            shot += 1
-            path = os.path.join(folder, "okno_{}.bmp".format(shot))
             try:
-                rp = d3.RasterFormatParam()
-                rp.Init()
-                rp.format, rp.colorBPP, rp.greyScale = BMP, 24, False
-                rp.extResolution, rp.extScale = 150, 1.0
-                if not d3.SaveAsToRasterFormat(path, rp) or not os.path.exists(path):
-                    raise RuntimeError("КОМПАС не сохранил снимок")
-                return cut_part(path, want)
+                return shoot()
             except Exception:
                 err = _last().split(": ", 1)[-1]
-    raise RuntimeError(err)
+        errs.append(err)
+    raise RuntimeError("; ".join(errs))
 
 
 def export_stl(d3, path):
