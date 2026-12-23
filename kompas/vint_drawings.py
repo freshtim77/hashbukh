@@ -28,6 +28,7 @@ L = 80.0
 R_S = 4.0           # стержень M8
 R_MINOR = 3.4       # тонкая линия резьбы (внутренний диаметр M8 ~ 6,8)
 THREAD_L = 44.0
+THREAD_TOL = "-6g"  # поле допуска резьбы на стержне (средний класс, ГОСТ 16093)
 X_C = 56.0          # начало буртика
 R_C = 8.0           # буртик Ø16
 X_H = 66.0          # начало головки
@@ -215,8 +216,9 @@ def geometry(d2, T=None):
 
     # резьба M8: граница — сплошная основная, внутренний диаметр — тонкая
     d2.ksLineSeg(THREAD_L, -R_S, THREAD_L, R_S, 1)
-    d2.ksLineSeg(0, R_MINOR, THREAD_L, R_MINOR, 2)
-    d2.ksLineSeg(0, -R_MINOR, THREAD_L, -R_MINOR, 2)
+    x0 = CH - (R_S - R_MINOR)                          # от скоса фаски, а не от торца
+    d2.ksLineSeg(x0, R_MINOR, THREAD_L, R_MINOR, 2)
+    d2.ksLineSeg(x0, -R_MINOR, THREAD_L, -R_MINOR, 2)
 
     # волнистая линия местного разреза
     wave = wave_points()
@@ -249,7 +251,7 @@ def geometry(d2, T=None):
     except Exception:
         warn("линии рифления")
 
-    O.put_axis_gaps(T, d2, 0, (-3, 26, 31, 47, 52, L + 1))        # разрывы под числами M8 и Ø16
+    O.put_axis_gaps(T, d2, 0, (-3, 45, 54, L + 1))                # разрыв под числами Ø8 и Ø16
 
 
 # ---------------------------------------------------------------------------
@@ -261,8 +263,9 @@ def dim_list():
         ("10", X_C, -(R_C - CH), X_H, -R_C, X_C + 5, -17.5, H, {}),
         ("5", L - RECESS_DEPTH, -R_R, L, -R_R, L - 2.5, -17.5, H, {}),
         ("44", 0, R_S - CH, THREAD_L, R_S, THREAD_L / 2, 17, H, {}),
-        ("M8", 30, R_S, 30, -R_S, 30, 0, V, {"prefix": "M"}),
-        ("Ø16", X_C + CH, R_C, X_C + CH, -R_C, 51, 0, V, {"diam": True}),
+        ("M8", 30, R_S, 30, -R_S, 30, 0, V, {"prefix": "M", "suffix": THREAD_TOL, "shelf": (32.0, 8.0), "right": True}),
+        ("Ø8 (гладкая часть)", 48.5, R_S, 48.5, -R_S, 48.5, 0, V, {"diam": True}),
+        ("Ø16", X_C + CH, R_C, X_C + CH, -R_C, 53, 0, V, {"diam": True}),
         ("Ø26", L - CH, R_H, L - CH, -R_H, 85, 0, V, {"diam": True}),
         # фасок 1×45° на детали четыре: одна на стержне, одна на буртике и две на головке
         ("1x45 (стержень)", 0, -(R_S - CH), CH, -R_S, 6, -10, H, {"suffix": deg}),

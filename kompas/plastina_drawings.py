@@ -131,10 +131,12 @@ def section_view(d2, T=None):
     for x in (X_D5,) + X_M6:
         O.put_axis(T, d2, x, -2, x, T_ + 2)
     d2.ksText(12.0, T_ + 4.0, 0, O.H_POS, 1, 0, "А–А")
-    O.put_leader(T, d2, X_D5 + RPC, T_, 37.0, 18.0, "Ø5H7 2 отв.",
-                 "цековка Ø{}, глубина {}".format(num(P.PIN_CB_D), num(HPC)))
-    O.put_leader(T, d2, X_EX - R4 - CSK, T_, 4.7, 15.0, "Ø{} 2 отв.".format(num(P.D_CSK)),
-                 "зенковка {}×45°".format(num(CSK)), right=False)
+    # отверстия — на полках от оси (ГОСТ 2.318): диаметр / цековка × глубина, диаметр / фаска
+    O.put_leader(T, d2, X_EX, T_, 4.7, 15.0, "Ø{}/{}×45°".format(num(P.D_CSK), num(CSK)), "2 отв.",
+                 right=False, arrow=False)
+    O.put_leader(T, d2, X_M6[0], T_, 21.5, 18.0, "Ø{}/Ø{}×{}".format(num(P.CL_D), num(P.CB_D), num(HCB)), "4 отв.",
+                 arrow=False)
+    O.put_leader(T, d2, X_D5, T_, 42.5, 18.0, "Ø5H7/Ø{}×{}".format(num(P.PIN_CB_D), num(HPC)), "2 отв.", arrow=False)
     return [
         ("10", 0, 0, 0, T_, -5, T_ / 2, K.V, {}),
         ("8", 0, 0, X_EX - RB, -HB, -5, -HB / 2, K.V, {}),
@@ -154,14 +156,7 @@ def top_view(d2, T=None):
             O.put_centre(T, d2, x, vy, rc + 1.0 if rc != RPC else rc + 0.8)
     O.put_axis(T, d2, -2, 0, L + 2, 0)
 
-    def on_circle(x, y, r, ang):
-        return x + r * math.cos(math.radians(ang)), y + r * math.sin(math.radians(ang))
-
-    px, py = on_circle(X_M6[1], ROW, RCB, 118)
-    O.put_leader(T, d2, px, py, 38.5, 32.0, "Ø{} 4 отв.".format(num(P.CL_D)),
-                 "цековка Ø{}, глубина {}".format(num(P.CB_D), num(HCB)))
-    px, py = on_circle(X_EX, -Z_SMALL, R3, 20)
-    O.put_leader(T, d2, px, py, 12.0, -5.0, "Ø{} 2 отв.".format(num(P.D_SMALL)))
+    O.put_leader(T, d2, X_EX, -Z_SMALL, 12.0, -3.5, "Ø{}".format(num(P.D_SMALL)), "2 отв.", arrow=False)
     O.put_radius(T, d2, RP, W - RP, RP, 135, (-3.0, 23.5), under="2 места", right=False)
     O.put_cut(T, d2, (-12.5, -ROW), (66.0, -ROW), "А")
     return [

@@ -144,8 +144,8 @@ def front_view(d2, T=None):
     for l, r in ((1, 4), (56, 7), (57, 8), (66, 12), (67, 13)):
         d2.ksLineSeg(vx(l), AY - r, vx(l), AY + r, 1)
     # резьба M8 на винте (44 от конца): внутренний диаметр — тонкая, граница — основная
-    d2.ksLineSeg(vx(0), AY + 3.4, vx(44), AY + 3.4, 2)
-    d2.ksLineSeg(vx(0), AY - 3.4, vx(44), AY - 3.4, 2)
+    for sgn in (1, -1):                             # от скоса фаски на конце; зазор 0,8 мм — см. korpus_drawings.py
+        d2.ksLineSeg(vx(K.RM - 3), AY + sgn * K.RM, vx(44), AY + sgn * K.RM, 2)
     d2.ksLineSeg(vx(44), AY - 4, vx(44), AY + 4, 1)
     # головка: верхняя половина — вид с косым рифлением, нижняя — местный разрез (видна выточка Ø22 x 5)
     d2.ksLineSeg(vx(80), AY - 11, vx(80), AY + 11, 1)    # торец головки, снизу — край выточки
@@ -275,14 +275,14 @@ def top_view(d2, T=None):
 def screw_hole(c):
     """контур отверстия M6 в корпусе с завёрнутым винтом, справа налево: до конца винта штриховка идёт
     до его наружного диаметра, ниже — до отверстия под резьбу."""
-    r, r5, end, rc = N.V_D / 2, 2.5, N.SEAT_Y - N.V_L, 2.5 + K.CH6
-    half = [(rc, PY), (r, PY - rc + r), (r, end), (r5, end), (r5, K.V_BOT)]
-    return [(c + x, y) for x, y in half] + [(c, K.V_BOT - TIP)] + [(c - x, y) for x, y in half[::-1]]
+    r, r6, end, rc = N.V_D / 2, K.R6, N.SEAT_Y - N.V_L, 2.5 + K.CH6
+    half = [(rc, PY), (r, PY - rc + r), (r, end), (r6, end), (r6, K.V_BOT)]
+    return [(c + x, y) for x, y in half] + [(c, K.V_BOT - TIP * r6 / 2.5)] + [(c - x, y) for x, y in half[::-1]]
 
 
 def screw(d2, c):
     """винт М6 в разрезе (не рассекается, ГОСТ 2.305) и видимые кромки отверстия под ним."""
-    r, r5, rh, b = N.V_D / 2, 2.5, R_HEAD, N.SLOT_B / 2
+    r, r5, r6, rh, b = N.V_D / 2, 2.5, K.R6, R_HEAD, N.SLOT_B / 2       # r5 — торец с фаской, r6 — внутренний Ø резьбы
     y0, end, top = N.SEAT_Y, N.SEAT_Y - N.V_L, N.SEAT_Y + N.V_HEAD_H
     # головка со шлицем, стержень с фаской
     poly(d2, [(c - rh, y0), (c - rh, top), (c - b, top), (c - b, top - N.SLOT_T), (c + b, top - N.SLOT_T), (c + b, top),
@@ -291,10 +291,10 @@ def screw(d2, c):
          closed=False)
     d2.ksLineSeg(c - r, end + N.V_CH, c + r, end + N.V_CH, 1)
     for s in (-1, 1):
-        d2.ksLineSeg(c + s * r5, y0, c + s * r5, end, 2)            # внутренний диаметр резьбы винта
+        d2.ksLineSeg(c + s * r6, y0, c + s * r6, end, 2)            # внутренний диаметр резьбы винта
         d2.ksLineSeg(c + s * r, end, c + s * r, K.M6_END, 2)        # наружный диаметр резьбы отверстия под винтом
     d2.ksLineSeg(c - r, K.M6_END, c + r, K.M6_END, 1)               # граница резьбы
-    d2.ksLineSeg(c - r5, K.V_BOT, c + r5, K.V_BOT, 1)               # цилиндр и конус сверла
+    d2.ksLineSeg(c - r6, K.V_BOT, c + r6, K.V_BOT, 1)               # цилиндр и конус сверла
 
 
 def pin(d2, c):

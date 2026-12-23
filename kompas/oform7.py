@@ -108,8 +108,8 @@ def _last(exc_info=None):
 
 
 # ---------- запасные варианты линиями (k — сколько единиц вида в 1 мм листа, т.е. 1/масштаб) ----------
-def line_leader(d2, px, py, kx, ky, on, under=None, right=True, k=1.0, h=3.5, dot=False):
-    """выноска отрезками: стрелка (или точка) в (px, py), полка от (kx, ky), текст над и под полкой."""
+def line_leader(d2, px, py, kx, ky, on, under=None, right=True, k=1.0, h=3.5, dot=False, arrow=True):
+    """выноска отрезками: стрелка (точка, ничего) в (px, py), полка от (kx, ky), текст над и под полкой."""
     lines = [on] + ([under] if isinstance(under, str) else list(under or []))
     w = (max(len(t) for t in lines) * h * 0.62 + 3.0) * k
     ex = kx + w if right else kx - w
@@ -117,7 +117,7 @@ def line_leader(d2, px, py, kx, ky, on, under=None, right=True, k=1.0, h=3.5, do
     d2.ksLineSeg(kx, ky, ex, ky, 2)
     if dot:
         d2.ksCircle(px, py, 0.5 * k, 1)
-    else:
+    elif arrow:
         a = math.atan2(ky - py, kx - px)
         for da in (0.2, -0.2):
             d2.ksLineSeg(px, py, px + 4 * k * math.cos(a + da), py + 4 * k * math.sin(a + da), 2)
@@ -962,14 +962,15 @@ def put_centre(T, d2, x, y, semi):
         T.centre(x, y, semi, manual_args=manual)
 
 
-def put_leader(T, d2, px, py, kx, ky, on, under=None, right=True):
-    """линия-выноска со стрелкой в (px, py), полка от (kx, ky)."""
+def put_leader(T, d2, px, py, kx, ky, on, under=None, right=True, arrow=True):
+    """линия-выноска в (px, py), полка от (kx, ky). arrow=False — без стрелки: так ведут выноску
+    от оси отверстия (ГОСТ 2.318, ГОСТ 2.316)."""
     def manual():
-        line_leader(d2, px, py, kx, ky, on, under, right, k=_k(T))
+        line_leader(d2, px, py, kx, ky, on, under, right, k=_k(T), arrow=arrow)
     if T is None:
         manual()
     else:
-        T.leader(px, py, kx, ky, on, under, right, manual_args=manual)
+        T.leader(px, py, kx, ky, on, under, right, arrow=arrow, manual_args=manual)
 
 
 def put_radius(T, d2, xc, yc, r, ang, shelf, under=None, right=True):
