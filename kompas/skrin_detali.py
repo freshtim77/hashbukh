@@ -41,10 +41,11 @@ PARTS = {
     "zazhim": dict(name="Зажим", marking="04.054.003", source="zazhim.py", iso=("+x", "-z", "+y"),
                    box=((0.0, -10.0, -10.0), (43.0, 26.0, 10.0)), origin=(21.5, 0.0, 0.0)),
     "plastina": dict(name="Пластина", marking="04.054.004", source="plastina.py", iso=("-x", "+z", "+y"),
-                     box=((0.0, 0.0, -22.0), (50.0, 10.0, 22.0)), origin=(25.0, 5.0, 0.0)),
+                     box=((0.0, -8.0, -22.0), (50.0, 10.0, 22.0)), origin=(25.0, 5.0, 0.0)),
 }
 MATERIAL = "Сталь 10 ГОСТ 1050-2013"
 SCALE_TXT = "1:1"
+MD = ""                         # код после обозначения в штампе: на образце его нет; понадобится — поставь " МД"
 DEVELOPER = "Овчаренко Т.Д."
 CHECKER = "Савченко Н.В."
 GROUP = "ИДЭУ Гр. 2210"         # графа 9; масса на образце пустая — не заполняется
@@ -837,7 +838,7 @@ def make_sheet(kompas, app, api7, c, part):
                 d2.ksText(TEXT_X, TEXT_Y - i * TEXT_STEP, 0, TEXT_H, 1, 0, s)
         except Exception:
             warn("оси или текст «Твёрдая копия» — " + _last())
-        fill_stamp(kompas, doc, c, {1: name, 2: marking, 3: MATERIAL, 6: SCALE_TXT, 9: GROUP,
+        fill_stamp(kompas, doc, c, {1: name, 2: marking + MD, 3: MATERIAL, 6: SCALE_TXT, 9: GROUP,
                                     110: DEVELOPER, 111: CHECKER})
         try:
             if doc.SaveAs(path) is False:

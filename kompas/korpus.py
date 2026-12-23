@@ -236,8 +236,9 @@ def detect_axes(kompas, c3):
     return res
 
 
-def drill(part, c3, ax, z_abs, profiles, y_low, y_high):
+def drill(part, c3, ax, z_abs, profiles, y_low, y_high, cut=True):
     """вертикальные отверстия с осями в плоскости z=z_abs. profiles — [(x оси, контур половины отверстия)].
+    cut=False — не отверстия, а такие же круглые выступы.
     каждое отверстие — свой эскиз со своей осью: если в одном эскизе несколько осей, компас крутит все профили
     вокруг одной из них и получаются кольцевые проточки по всей детали."""
     for forward in (True, False):           # направление смещения — чтобы плоскость встала на нужный z
@@ -252,7 +253,7 @@ def drill(part, c3, ax, z_abs, profiles, y_low, y_high):
         pts = [p for i, p in enumerate(pts) if p != pts[i - 1]]          # без отрезков нулевой длины
         poly(d2, [(x * xs, y * ys) for x, y in pts])
         sk.EndEdit()
-        revolve(part, c3, sketch)
+        revolve(part, c3, sketch, cut)
 
 
 # ---------------------------------------------------------------------------

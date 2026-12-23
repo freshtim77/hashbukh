@@ -32,6 +32,7 @@ ROW, X_M6, X_D5 = K.ROW, K.X_M6, K.X_D5
 RCB, HCB, RCL = P.CB_D / 2, P.CB_H, P.CL_D / 2          # под винты: цековка Ø11 глубиной 6, дальше Ø6,6
 R5, RPC, HPC = K.R5, P.PIN_CB_D / 2, P.PIN_CB_H         # под штифты: Ø5, цековка Ø9 глубиной 3
 X_EX, R4, CSK = P.X_EXTRA, P.D_CSK / 2, P.CSK           # Ø4 с зенковкой 1,5x45
+RB, HB = P.BOSS_D / 2, P.BOSS_H                         # выступы Ø7 вокруг Ø4, вниз на 8
 Z_SMALL, R3 = P.SMALL_Z, P.D_SMALL / 2                  # Ø3
 
 # ================= штамп =================
@@ -44,7 +45,7 @@ TT = ["Общие допуски по ГОСТ 30893.1: H14, h14, ±IT14/2.",
 
 # ================= компоновка (мм листа, А4 вертикальный) =================
 SCALE = 2.0
-SX, SY = 60.0, 230.0           # разрез А–А: x=0, низ пластины
+SX, SY = 60.0, 233.0           # разрез А–А: x=0, низ пластины
 TX, TY = 60.0, 152.0           # вид сверху: x=0, ось (z=0)
 ISO_X, ISO_Y = 75.0, 165.0     # изометрия: начало координат модели
 ISO_AXES = (52.0, 100.0, 45.0) # длины осей на изометрии
@@ -64,9 +65,10 @@ def num(v):
 
 # ---------------------------------------------------------------------------
 # сечение и вид сверху — общие для детали и сборки
-def section_regions(y0=0.0, rcl=RCL):
+def section_regions(y0=0.0, rcl=RCL, rb=RB):
     """куски сечения плоскостью z=15, слева направо. y0 — высота низа пластины; rcl — радиус отверстия под
-    стержень винта: в сборке зазор 0,3 мм не показываем (ГОСТ 2.109), там стенка идёт по винту."""
+    стержень винта: в сборке зазор 0,3 мм не показываем (ГОСТ 2.109), там стенка идёт по винту. rb — радиус
+    выступа: в сборке он чуть меньше, чтобы его линия не слилась с уступом корпуса."""
     y1 = y0 + T_
 
     def step(xc, r, rc, h, side):                    # стенка ступенчатого отверстия, снизу вверх
@@ -75,8 +77,9 @@ def section_regions(y0=0.0, rcl=RCL):
     left = [(0, y1), (0, y0)]
     res = []
     for wall_l, wall_r in (
-            ([(X_EX - R4, y0), (X_EX - R4, y1 - CSK), (X_EX - R4 - CSK, y1)],
-             [(X_EX + R4, y0), (X_EX + R4, y1 - CSK), (X_EX + R4 + CSK, y1)]),
+            ([(X_EX - rb, y0), (X_EX - rb, y0 - HB), (X_EX - R4, y0 - HB), (X_EX - R4, y1 - CSK), (X_EX - R4 - CSK, y1)],
+             [(X_EX + rb, y0), (X_EX + rb, y0 - HB), (X_EX + R4, y0 - HB), (X_EX + R4, y1 - CSK),
+              (X_EX + R4 + CSK, y1)]),
             (step(X_M6[0], rcl, RCB, HCB, -1), step(X_M6[0], rcl, RCB, HCB, 1)),
             (step(X_D5, R5, RPC, HPC, -1), step(X_D5, R5, RPC, HPC, 1)),
             (step(X_M6[1], rcl, RCB, HCB, -1), step(X_M6[1], rcl, RCB, HCB, 1))):
@@ -88,7 +91,7 @@ def section_regions(y0=0.0, rcl=RCL):
 def edges_d4(d2, y0=0.0):
     """кромки Ø4 с зенковкой на дальней стенке."""
     y1 = y0 + T_
-    for y, r in ((y0, R4), (y1 - CSK, R4), (y1, R4 + CSK)):
+    for y, r in ((y0 - HB, R4), (y1 - CSK, R4), (y1, R4 + CSK)):
         d2.ksLineSeg(X_EX - r, y, X_EX + r, y, 1)
 
 
@@ -124,12 +127,20 @@ def section_view(d2, T=None):
             d2.ksLineSeg(x - r, y, x + r, y, 1)
     for y, r in ((0, R5), (T_ - HPC, R5), (T_, RPC)):
         d2.ksLineSeg(X_D5 - r, y, X_D5 + r, y, 1)
-    for x in (X_EX, X_D5) + X_M6:
+    O.put_axis(T, d2, X_EX, -HB - 2, X_EX, T_ + 2)
+    for x in (X_D5,) + X_M6:
         O.put_axis(T, d2, x, -2, x, T_ + 2)
     d2.ksText(12.0, T_ + 4.0, 0, O.H_POS, 1, 0, "А–А")
     O.put_leader(T, d2, X_D5 + RPC, T_, 37.0, 18.0, "Ø5H7 2 отв.",
                  "цековка Ø{}, глубина {}".format(num(P.PIN_CB_D), num(HPC)))
-    return [("10", 0, 0, 0, T_, -5, T_ / 2, K.V, {})]
+    O.put_leader(T, d2, X_EX - R4 - CSK, T_, 4.7, 15.0, "Ø{} 2 отв.".format(num(P.D_CSK)),
+                 "зенковка {}×45°".format(num(CSK)), right=False)
+    return [
+        ("10", 0, 0, 0, T_, -5, T_ / 2, K.V, {}),
+        ("8", 0, 0, X_EX - RB, -HB, -5, -HB / 2, K.V, {}),
+        ("Ø7", X_EX - RB, -HB, X_EX + RB, -HB, X_EX, -HB - 4.5, K.H,
+         {"diam": True, "under": "2 места", "shelf": (X_EX + RB + 5, -HB - 4.5), "right": True}),
+    ]
 
 
 def top_view(d2, T=None):
@@ -146,9 +157,6 @@ def top_view(d2, T=None):
     def on_circle(x, y, r, ang):
         return x + r * math.cos(math.radians(ang)), y + r * math.sin(math.radians(ang))
 
-    px, py = on_circle(X_EX, ROW, R4 + CSK, 100)
-    O.put_leader(T, d2, px, py, 4.0, 32.0, "Ø{} 2 отв.".format(num(P.D_CSK)),
-                 "зенковка {}×45°".format(num(CSK)), right=False)
     px, py = on_circle(X_M6[1], ROW, RCB, 118)
     O.put_leader(T, d2, px, py, 38.5, 32.0, "Ø{} 4 отв.".format(num(P.CL_D)),
                  "цековка Ø{}, глубина {}".format(num(P.CB_D), num(HCB)))
