@@ -344,13 +344,14 @@ def section_bb(d2, T=None):
     low = AY + 27.0
     xb, xe = X_EX - R_BOSS, X_EX + R_BOSS           # дальний выступ пластины виден за плоскостью разреза
     w0 = wave_h(low, xb, xe, amp=0.5, period=5)
-    wb = wave_h(low, 10, 16, amp=0.5, period=5)
-    w1 = wave_v(16, low, PY, amp=0.5, period=5)
-    w2 = [(16 + 0.5 * math.sin(2 * math.pi * y / 5), y) for y in (PY + 0.5 * i for i in range(21))]   # та же волна выше
+    wb = K.break_line([(10, low), (16, low), (16, TOP)], r=1.5)      # одна волна: под корпусом и вверх до верха пластины
+    x1 = K.crossings(wb, PY)[-1]                    # здесь она пересекает стык пластины с корпусом
+    w1 = [p for p in wb if p[1] < PY] + [(x1, PY)]
+    w2 = [(x1, PY)] + [p for p in wb if p[1] > PY]
     xl, xr = X_EX - PD.R3, X_EX + PD.R3
     c0 = [(0, PY), (xl, PY), (xl, TOP), (0, TOP)]
     c1 = [(xr, TOP), (xr, PY)] + w2
-    body = [(10, PY)] + wb + w1[1:]
+    body = [(10, PY)] + w1
     hatch(d2, [c0, c1], angle=135, step=2.0)
     hatch(d2, [body], angle=45, step=2.0)
     poly(d2, c0, 1)
@@ -360,7 +361,7 @@ def section_bb(d2, T=None):
         d2.ksLineSeg(q[0], PY, q[0], q[1], 1)
     for y in (PY, TOP):
         d2.ksLineSeg(xl, y, xr, y, 1)               # кромки Ø3 на дальней стенке
-    for w in (w0, wb, w1, w2):
+    for w in (w0, wb):
         poly(d2, w, 2, closed=False)
     O.put_axis(T, d2, X_EX, 47, X_EX, 63)
     d2.ksText(0, 70, 0, MARK_H, 1, 0, "Б–Б")

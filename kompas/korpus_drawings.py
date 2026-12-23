@@ -54,6 +54,7 @@ V_BOT = BODY_H - V_DEPTH        # дно вертикальных отверст
 TIP = 2.5 / math.tan(math.radians(59))
 M6_END = BODY_H - M6_THREAD    # граница резьбы M6
 CH6 = 1.0                      # фаска 1x45 на M6 (карандашная пометка на листе)
+CUT_HALF = 5.3                 # полуширина местных разрезов у отверстий на виде слева
 
 # ================= штамп =================
 NAME = "Корпус"
@@ -210,19 +211,49 @@ def front_view(d2, T=None):
     ]
 
 
-def wave_z(z0, y, amp=0.6, period=6.0):
-    """где волнистая линия wave_v проходит на высоте y."""
-    return z0 + amp * math.sin(2 * math.pi * y / period)
+def break_line(corners, amp=0.45, period=5.0, r=2.0):
+    """линия обрыва одной волной вдоль ломаной corners: углы скруглены, волна не рвётся, концы — ровно в крайних точках."""
+    path = [corners[0]]
+    for (ax, ay), (bx, by), (cx, cy) in zip(corners, corners[1:], corners[2:]):
+        u, v = math.hypot(ax - bx, ay - by), math.hypot(cx - bx, cy - by)
+        p, q = ((ax - bx) / u, (ay - by) / u), ((cx - bx) / v, (cy - by) / v)      # из угла назад и вперёд
+        for i in range(13):                                                       # четверть окружности
+            t = math.radians(90.0 * i / 12)
+            k1, k2 = r * (1 - math.sin(t)), r * (1 - math.cos(t))
+            path.append((bx + p[0] * k1 + q[0] * k2, by + p[1] * k1 + q[1] * k2))
+    path.append(corners[-1])
+    seg = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(path, path[1:])]
+    total = sum(seg)
+    waves, n = max(1, round(total / period)), max(8, int(total / 0.35))
+    res, i, done = [], 0, 0.0
+    for k in range(n + 1):
+        s = total * k / n
+        while i < len(seg) - 1 and s > done + seg[i]:
+            done += seg[i]
+            i += 1
+        (x1, y1), (x2, y2), ln = path[i], path[i + 1], seg[i]
+        t, off = (s - done) / ln, amp * math.sin(2 * math.pi * waves * k / n)
+        res.append((x1 + (x2 - x1) * t - (y2 - y1) / ln * off, y1 + (y2 - y1) * t + (x2 - x1) / ln * off))
+    return res
 
 
-def local_cut(d2, zc, half, hole):
-    """местный разрез вокруг вертикального отверстия (ось z=zc) от y=37 до верха корпуса.
-    hole — контур отверстия справа налево, от верха до верха."""
-    wl, wr = wave_v(zc - half, 37, BODY_H), wave_v(zc + half, 37, BODY_H)
-    wb = wave_h(37, zc - half, zc + half)
-    hatch(d2, [wl[::-1] + wb[1:] + wr[1:] + hole])
-    for pts in (wl, wr, wb):
-        poly(d2, pts, 2, closed=False)
+def crossings(line, y):
+    """где линия обрыва проходит на высоте y (слева направо)."""
+    return sorted(x1 + (x2 - x1) * (y - y1) / (y2 - y1) for (x1, y1), (x2, y2) in zip(line, line[1:])
+                  if (y1 - y) * (y2 - y) <= 0 and y1 != y2)
+
+
+def cut_border(zc):
+    """граница местного разреза вокруг вертикального отверстия (ось z=zc): вниз, вдоль y=37 и снова вверх.
+    до контура корпуса остаётся больше 1 мм, чтобы линии не сливались."""
+    return break_line([(zc - CUT_HALF, BODY_H), (zc - CUT_HALF, 37), (zc + CUT_HALF, 37), (zc + CUT_HALF, BODY_H)])
+
+
+def local_cut(d2, zc, hole):
+    """местный разрез вокруг вертикального отверстия (ось z=zc). hole — контур отверстия справа налево."""
+    border = cut_border(zc)
+    hatch(d2, [border + hole])
+    poly(d2, border, 2, closed=False)
     poly(d2, hole, 1, closed=False)
     d2.ksLineSeg(zc - 2.5, V_BOT, zc + 2.5, V_BOT, 1)          # кромка дна сверления
 
@@ -250,7 +281,6 @@ def m6_lines(d2, c):
 def left_view(d2, T=None):
     """вид слева: горизонталь = z (вправо — к нам), вертикаль = y. местные разрезы у отверстий."""
     m6, d5 = -ROW, ROW
-    h6, h5 = 6.2, 5.5                              # полуширина местных разрезов
     # основание с пазом. между z=0 и z=22 линии на y=10 нет: там корпус заподлицо с торцом основания
     poly(d2, [(0, BASE_H), (-ZB, BASE_H), (-ZB, 0), (-GB, 0), (-GT, GH), (GT, GH), (GB, 0),
               (ZF, 0), (ZF, BASE_H), (W, BASE_H)], closed=False)
@@ -267,16 +297,16 @@ def left_view(d2, T=None):
     d2.ksCircle(0, HY, R5, 1)
     zh = math.sqrt(R5 ** 2 - RS ** 2)
     for y in (HY - RS, HY + RS):
-        for a, b in ((-W, wave_z(m6 - h6, y)), (wave_z(m6 + h6, y), -zh),
-                     (zh, wave_z(d5 - h5, y)), (wave_z(d5 + h5, y), W)):
+        (z1, z2), (z3, z4) = [(q[0], q[-1]) for q in (crossings(cut_border(z), y) for z in (m6, d5))]
+        for a, b in ((-W, z1), (z2, -zh), (zh, z3), (z4, W)):
             d2.ksLineSeg(a, y, b, y, 1)
 
     # местные разрезы: у резьбы M6 и у отверстия Ø5 под штифт
-    local_cut(d2, m6, h6, m6_hole(m6))
+    local_cut(d2, m6, m6_hole(m6))
     m6_lines(d2, m6)
     O.put_axis(T, d2, m6, V_BOT - TIP - 1.5, m6, BODY_H + 3)
     r = 2.5
-    local_cut(d2, d5, h5, d5_hole(d5))
+    local_cut(d2, d5, d5_hole(d5))
     O.put_axis(T, d2, d5, V_BOT - TIP - 1.5, d5, BODY_H + 3)
 
     # осевые
