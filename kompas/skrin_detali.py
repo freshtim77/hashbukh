@@ -45,7 +45,8 @@ PARTS = {
 }
 MATERIAL = "Сталь 10 ГОСТ 1050-2013"
 SCALE_TXT = "1:1"
-MD = ""                         # код после обозначения в штампе: на образце его нет; понадобится — поставь " МД"
+MD = " МД"                      # код после обозначения в штампе, как МСЕ у сборки
+SECOND_LINE = "Модель детали"   # вторая строка наименования; убрать — поставь ""
 DEVELOPER = "Овчаренко Т.Д."
 CHECKER = "Савченко Н.В."
 GROUP = "ИДЭУ Гр. 2210"         # графа 9; масса на образце пустая — не заполняется
@@ -608,11 +609,18 @@ def new_drawing(app, api7, c):
     return doc, doc2d7
 
 
-def fill_stamp(kompas, doc, c, columns):
+def fill_stamp(kompas, doc, c, columns, second_line=""):
+    """графы штампа; second_line — вторая строка наименования."""
     try:
         stamp = doc.LayoutSheets.Item(0).Stamp
         for col, txt in columns.items():
             stamp.Text(col).Str = txt
+        if second_line:
+            t = stamp.Text(1)
+            try:
+                t.Add().Str = second_line
+            except Exception:
+                t.Str = columns[1] + " " + second_line
         stamp.Update()
         return
     except Exception:
@@ -839,7 +847,7 @@ def make_sheet(kompas, app, api7, c, part):
         except Exception:
             warn("оси или текст «Твёрдая копия» — " + _last())
         fill_stamp(kompas, doc, c, {1: name, 2: marking + MD, 3: MATERIAL, 6: SCALE_TXT, 9: GROUP,
-                                    110: DEVELOPER, 111: CHECKER})
+                                    110: DEVELOPER, 111: CHECKER}, SECOND_LINE)
         try:
             if doc.SaveAs(path) is False:
                 raise RuntimeError("SaveAs = False")
