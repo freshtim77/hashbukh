@@ -200,6 +200,11 @@ def make_knurl(part, c3):
     arr.Add(path)
     if not cut.Create():
         raise RuntimeError("кинематический вырез канавки не создался")
+    try:                                             # траекторию прячем: иначе торчит тонкой дугой через буртик
+        path.hidden = True
+        path.Update()
+    except Exception as e:
+        print("! спрячь руками в дереве «Сплайн:1»:", e)
 
     # массив по окружности вокруг оси винта (ось X)
     cc = part.NewEntity(c3.o3d_circularCopy)
