@@ -45,11 +45,11 @@ TT = ["Общие допуски по ГОСТ 30893.1: H14, h14, ±IT14/2.",
 
 # ================= компоновка (мм листа, А4 вертикальный) =================
 SCALE = 2.0
-SX, SY = 70.0, 229.0           # разрез А–А: x=0, низ пластины
-BX, BY = 22.0, 85.0            # местный разрез Б–Б: x=0, низ пластины (слева внизу, как на листе)
-TX, TY = 70.0, 158.0           # вид сверху: x=0, ось (z=0)
-TT_BOX = (92.0, 62.0, 204.0, 79.0)      # куда на листе встают ТТ: справа внизу, слева там разрез Б–Б
-SIGN_W = 14.0                  # место под знак шероховатости между надписью и отверстием, мм детали
+SX, SY = 67.0, 229.0           # разрез А–А: x=0, низ пластины
+BX, BY = 22.0, 80.0            # местный разрез Б–Б: x=0, низ пластины (слева внизу, как на листе)
+TX, TY = 67.0, 158.0           # вид сверху: x=0, ось (z=0)
+TT_BOX = (84.0, 62.0, 204.0, 79.0)      # куда на листе встают ТТ: справа внизу, слева там разрез Б–Б
+SIGN_W = 11.0                  # место под знак шероховатости между надписью и отверстием, мм детали
 ISO_X, ISO_Y = 75.0, 165.0     # изометрия: начало координат модели
 ISO_AXES = (52.0, 100.0, 45.0) # длины осей на изометрии
 
@@ -134,7 +134,7 @@ def section_view(d2, T=None):
     sh7, sh5 = X_EX - RB - SIGN_W, X_D5 - R5 - SIGN_W
     if FIT_ROUGH:
         for x, y in ((sh7, up), (sh5, dn)):
-            O.put_rough(T, d2, x + 1.5, y, FIT_ROUGH)
+            O.put_rough(T, d2, x - 1.5, y, FIT_ROUGH)
     return [
         ("Ø7", X_EX - RB, T_ - CH, X_EX + RB, T_ - CH, X_EX, up, K.H,
          {"diam": True, "under": "2 отв.", "shelf": (sh7, up), "right": False}),
@@ -142,7 +142,7 @@ def section_view(d2, T=None):
         ("1x45 (Ø5)", X_D5 + R5, T_ - CH, X_D5 + R5 + CH, T_, X_D5 + R5 + CH, up, K.H,
          {"suffix": "×45°", "under": "2 фаски"}),
         ("1x45 (Ø7)", X_EX - RB, T_ - CH, 0, T_, -5, T_, K.V,
-         {"suffix": "×45°", "under": "2 фаски", "shelf": (-7.5, T_ - 6), "right": False}),
+         {"suffix": "×45°", "under": "2 фаски", "shelf": (-7.0, T_ - 6), "right": False}),
         ("Ø5", X_D5 - R5, 0, X_D5 + R5, 0, X_D5, dn, K.H,
          {"diam": True, "under": "2 отв.", "shelf": (sh5, dn), "right": False}),
         ("Ø6,6", X_M6[1] - RCL, 0, X_M6[1] + RCL, 0, X_M6[1], dn, K.H,
@@ -165,14 +165,14 @@ def local_view(d2, T=None):
         d2.ksLineSeg(X_EX - r, y, X_EX + r, y, 1)
     O.put_axis(T, d2, X_EX, -2, X_EX, T_ + 1.5)
     d2.ksText(X_EX - 3.0, T_ + 2.5, 0, O.H_POS, 1, 0, "Б–Б")
-    dn, sh = -7.0, xr + 3
+    dn, sh = -5.5, xr + 3
     if FIT_ROUGH:                                    # знак — на продолжении полки, за надписью
         d2.ksLineSeg(sh + 5.0, dn, sh + 18.0, dn, 2)
         O.put_rough(T, d2, sh + 6.5, dn, FIT_ROUGH)
     return [("Ø5 под втулки", xl, 0, xr, 0, X_EX, dn, K.H,
              {"diam": True, "under": "2 отв.", "shelf": (sh, dn), "right": True}),
-            ("1x45 (Ø5 под втулки)", xr, T_ - CH, xr + CH, T_, 13.5, T_, K.V,
-             {"suffix": "×45°", "shelf": (15.0, T_ - 5), "right": True})]
+            ("1x45 (Ø5 под втулки)", xr, T_ - CH, xr + CH, T_, 14.5, T_ - 8, K.V,
+             {"suffix": "×45°", "along": True})]
 
 
 def top_view(d2, T=None):
@@ -189,7 +189,7 @@ def top_view(d2, T=None):
     # надписи — по одной: если какая-то не вышла, размеры вида всё равно встанут
     for what, put in (
             ("R5", lambda: O.put_radius(T, d2, RP, W - RP, RP, 135, (-3.0, 23.5), under="2 места", right=False)),
-            ("линия разреза А–А", lambda: O.put_cut(T, d2, (-12.5, -ROW), (63.0, -ROW), "А")),
+            ("линия разреза А–А", lambda: O.put_cut(T, d2, (-12.5, -ROW), (59.7, -ROW), "А")),
             ("линия разреза Б–Б", lambda: O.put_cut(T, d2, (-12.5, Z_SMALL), (17.5, Z_SMALL), "Б"))):
         try:
             put()
@@ -203,7 +203,7 @@ def top_view(d2, T=None):
         ("50", 0, -W + RP, L, -W, L / 2, -36, K.H, {}),
         ("13", X_EX, Z_SMALL, X_EX, -Z_SMALL, -5, 0, K.V, {}),
         ("30", X_M6[1], ROW, X_M6[1], -ROW, 54.5, 0, K.V, {}),
-        ("44", L, W, L, -W, 58.5, 0, K.V, {}),
+        ("44", L, W, L, -W, 58.6, 0, K.V, {}),
     ]
 
 
