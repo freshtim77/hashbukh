@@ -1064,10 +1064,10 @@ def dim_layout(dim, k=1.0):
     gap = (hi - lo) * k
     num = ("%g" % round(hi - lo, 3)).replace(".", ",")
     txt = ("Ø" if opt.get("diam") else opt.get("prefix", "")) + num + opt.get("suffix", "")
-    outside = opt.get("outside") or (gap < ARROW_OUT and not opt.get("inside"))
+    outside = opt.get("outside") or opt.get("aside") or (gap < ARROW_OUT and not opt.get("inside"))
     if opt.get("shelf"):
         return txt, outside, opt["shelf"], opt.get("right", True)
-    if opt.get("along") or opt.get("fit") or gap >= max(text_w(txt), text_w(opt.get("under", ""))) + 1.5:
+    if opt.get("along") or opt.get("aside") or gap >= max(text_w(txt), text_w(opt.get("under", ""))) + 1.5:
         return txt, outside, None, True
     if o == "H":
         right = x3 >= (lo + hi) / 2
@@ -1079,8 +1079,9 @@ def dim_layout(dim, k=1.0):
 def put_dims(api7, c, view, dims, warn, scale=1.0):
     """линейные размеры. dims — список (имя, x1, y1, x2, y2, x3, y3, "H"/"V", опции).
     опции: diam, prefix, suffix, under (строка под линией); shelf=(x, y) и right — надпись на полке;
-    inside — стрелки внутрь, даже если зазор чуть меньше ARROW_OUT; fit — число между выносными, даже если тесно;
-    blank — размер без числа: КОМПАС не ставит его в узкий зазор, число пишется рядом через ksText;
+    inside — стрелки внутрь, даже если зазор чуть меньше ARROW_OUT;
+    aside — число сбоку на той же размерной линии, за наружной стрелкой: 1 — справа/сверху, -1 — слева/снизу
+    (КОМПАС уводит его туда сам, когда в зазор не влезает; сторону выбирает точка X3/Y3);
     along — надпись вдоль размерной линии, сразу за наружной стрелкой (снизу или слева), как пишут на листе от руки;
     outside — стрелки снаружи, даже если влезают внутрь.
     число, которое не влезает между выносными, само уходит на полку — см. dim_layout."""
@@ -1095,14 +1096,15 @@ def put_dims(api7, c, view, dims, warn, scale=1.0):
         name, x1, y1, x2, y2, x3, y3, o, opt = dim
         try:
             _, outside, shelf, right = dim_layout(dim, scale)
+            if opt.get("aside"):
+                lo, hi = (min(x1, x2), max(x1, x2)) if o == "H" else (min(y1, y2), max(y1, y2))
+                out = hi + 6.0 / scale if opt["aside"] > 0 else lo - 6.0 / scale
+                x3, y3 = (out, y3) if o == "H" else (x3, out)
             d = sc.LineDimensions.Add()
             d.X1, d.Y1, d.X2, d.Y2, d.X3, d.Y3 = x1, y1, x2, y2, x3, y3
             d.Orientation = orient[o]
             if opt:
                 t = api7.IDimensionText(d)
-                if opt.get("blank"):
-                    t.AutoNominalValue = False
-                    t.NominalText.Str = ""
                 if opt.get("diam"):
                     t.Sign = diam
                 if opt.get("prefix"):
