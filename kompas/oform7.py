@@ -1007,7 +1007,7 @@ def put_half_diam(T, d2, x, y0, y_end, value, small=False):
         except Exception:
             for a in (tip[1], tip[3]):
                 d2.ksLineSeg(x, y0, a[0], a[1], 2)
-        d2.ksText(x - 1.0 * k, y0 + up * 5.4 * k, 90, H_NOTE, 1, 0, "@2~{:g}".format(value))
+        d2.ksText(x - 1.8 * k, y0 + up * 5.4 * k, 90, H_NOTE, 1, 0, "@2~{:g}".format(value))
     if T is None or small:
         manual()
     else:

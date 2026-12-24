@@ -106,6 +106,11 @@ def fill_api7(api7, doc):
     descr = doc.SpecificationDescriptions.Active
     base = descr.BaseObjects
     nums = section_numbers(descr)
+    # в бланке КОМПАСа после каждого раздела оставлены 2 запасные позиции: крепёж шёл с 7, а на сборочном он с 5
+    tuning = descr.SpecificationTuning
+    for i in range(tuning.Sections.Count):
+        tuning.Sections.Item(i).ReserveStringCount = 0
+    tuning.Update()
     done = []
     try:
         for row in ROWS:
@@ -260,6 +265,10 @@ def make_specification(kompas, app, api7, c):
                 pass
         drawn_variant(kompas, app, api7, c)
         return
+    try:
+        api7.ISpecificationDocument(doc).RebuildDocument()       # позиции КОМПАС расставляет при перестроении
+    except Exception:
+        pass
     check(api7, doc)
     try:
         stamp = doc.LayoutSheets.Item(0).Stamp
