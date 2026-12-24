@@ -69,6 +69,9 @@ CHECKER = "Савченко Н.В."
 GROUP = "Гр. 2210"
 MASS = "0,68"                  # кг, посчитано по размерам, плотность 7,85 г/см3
 PIN_ROUGH = "Ra 1,6"           # отверстия Ø5H7: в них забивают штифты
+BORE_ROUGH = "Ra 3,2"          # Ø20: в нём ходит зажим. 3,2 здесь и ниже — типовые, на листе их не было;
+THREAD_ROUGH = "Ra 3,2"        # резьба M8 и M6          знак не нужен — поставь ""
+BASE_ROUGH = "Ra 3,2"          # низ основания: на нём корпус стоит
 SPEC_ROUGH = "Ra 6,3"          # остальные поверхности, правый верхний угол с «(√)». НА ЛИСТЕ КОРПУСА ЕГО НЕТ,
                                # взято с листа зажима; не нужно — поставь SPEC_ROUGH = ""
 TT = ["Общие допуски по ГОСТ 30893.1: H14, h14, ±IT14/2.",      # типовой пункт, на листе его не было
@@ -197,6 +200,13 @@ def front_view(d2, T=None):
     O.put_axis(T, d2, -3, AY, L + 3, AY)
     O.put_axis(T, d2, XS - 3, HY, L + 3, HY)
 
+    # шероховатость: Ø20 — на его стенке, резьба — на продолжении размерной линии M8 (ГОСТ 2.309, черт. 17)
+    if BORE_ROUGH:
+        O.put_rough(T, d2, 11, AY - RB, BORE_ROUGH)
+    if THREAD_ROUGH:
+        d2.ksLineSeg(L + 34, AY, L + 48, AY, 2)
+        O.put_rough(T, d2, L + 43, AY, THREAD_ROUGH)
+
     return [
         # сверху: два ряда, нижний — мелкие, верхний — уступ
         ("3", XS, HY + RS, X2, HY + RS, X2 + 1, BODY_H + 10, H, {}),
@@ -285,9 +295,25 @@ def m6_lines(d2, c):
     d2.ksLineSeg(c - r, M6_END, c + r, M6_END, 1)               # граница резьбы
 
 
+def rough_below(T, d2, px, py, x, y, value):
+    """шероховатость поверхности, которая смотрит вниз: стрелка в (px, py), знак на полке от (x, y) (ГОСТ 2.309, черт. 19)."""
+    def manual():
+        a = math.atan2(y - py, x - px)
+        for da in (0.2, -0.2):                        # стрелка
+            d2.ksLineSeg(px, py, px + 4 * math.cos(a + da), py + 4 * math.sin(a + da), 2)
+        d2.ksLineSeg(px, py, x, y, 2)
+        d2.ksLineSeg(x, y, x + 20.0, y, 2)
+        O.line_rough(d2, x + 3.0, y, value)
+    if T is None:
+        manual()
+    else:
+        T.rough(x, y, value, leader_to=(px, py), manual_args=manual)
+
+
 def left_view(d2, T=None):
     """вид слева: горизонталь = z (вправо — к нам), вертикаль = y. местные разрезы у отверстий."""
     m6, d5 = -ROW, ROW
+    m6_shelf = -W - (33.0 if THREAD_ROUGH else 4.0)   # начало полки M6-6H: правее неё встаёт знак шероховатости
     # основание с пазом. между z=0 и z=22 линии на y=10 нет: там корпус заподлицо с торцом основания
     poly(d2, [(0, BASE_H), (-ZB, BASE_H), (-ZB, 0), (-GB, 0), (-GT, GH), (GT, GH), (GB, 0),
               (ZF, 0), (ZF, BASE_H), (W, BASE_H)], closed=False)
@@ -326,6 +352,10 @@ def left_view(d2, T=None):
     if PIN_ROUGH:
         d2.ksLineSeg(W + 18.0, BODY_H + 14, W + 31.0, BODY_H + 14, 2)
         O.put_rough(T, d2, W + 26.5, BODY_H + 14, PIN_ROUGH)
+    if THREAD_ROUGH:                                  # M6: знак между отверстием и надписью M6-6H
+        O.put_rough(T, d2, m6_shelf + 4.5, BODY_H + 14, THREAD_ROUGH)
+    if BASE_ROUGH:
+        rough_below(T, d2, 28.5, 0, 31.5, -20, BASE_ROUGH)
 
     # фаска на листе 1 мм — на полке, выноской от её кромки (ГОСТ 2.307, 5.44)
     O.put_leader(T, d2, m6 + R6 + CH6, BODY_H, -8.5, BODY_H + 4.5, "{:g}×45°".format(CH6))
@@ -334,7 +364,7 @@ def left_view(d2, T=None):
         ("44", -W, BODY_H, W, BODY_H, 0, BODY_H + 26, H, {}),
         # глубины — размерными линиями от верхней плоскости: резьба, сверление; конус от сверла в глубину не входит
         ("M6", m6 - R6_MAJ, BODY_H, m6 + R6_MAJ, BODY_H, m6, BODY_H + 14, H,
-         {"prefix": "M", "suffix": THREAD_TOL, "under": "4 отв.", "shelf": (-W - 4.0, BODY_H + 14), "right": False}),
+         {"prefix": "M", "suffix": THREAD_TOL, "under": "4 отв.", "shelf": (m6_shelf, BODY_H + 14), "right": False}),
         ("8 (резьба M6)", m6 - R6_MAJ, M6_END, -W, BODY_H, -32, BODY_H - M6_THREAD / 2, V, {"inside": True}),
         ("10 (сверление M6)", m6 - R6, V_BOT, -W, BODY_H, -41, BODY_H - V_DEPTH / 2, V, {}),
         ("Ø5", d5 - r, BODY_H, d5 + r, BODY_H, d5, BODY_H + 14, H,
@@ -500,7 +530,7 @@ def make_drawing(kompas, app, api7, c):
 
     fill_stamp(kompas, doc, c, stamp_cols(SCALE_TXT))
     if SPEC_ROUGH:
-        O.spec_rough(api7, doc, SPEC_ROUGH, warn, add_sign=bool(PIN_ROUGH))
+        O.spec_rough(api7, doc, SPEC_ROUGH, warn, add_sign=bool(PIN_ROUGH or BORE_ROUGH or THREAD_ROUGH or BASE_ROUGH))
     if TT:
         O.tech_demand(api7, doc, TT, warn, numbered=len(TT) > 1)
 
