@@ -5,7 +5,7 @@
 создаёт рядом со скриптом "04.054.000 Кондуктор.spw":
   Документация  — Модель сборочной единицы (МСЕ), Сборочный чертеж (СБ)
   Детали        — 1 Корпус, 2 Винт, 3 Зажим, 4 Пластина
-  Стандартные изделия — 5 винт М6х10 (4 шт.), 6 штифт 5х18 (2 шт.)
+  Стандартные изделия — 5 винт М6х10 (4 шт.), 6 втулка П 4х16 (2 шт.), 7 штифт 5х18 (2 шт.)
 у каждой детали два листа (чертёж и аксонометрия), поэтому в графе «Формат» стоит «*)»,
 а сами форматы перечислены в «Примечании» — так требует ГОСТ 2.106.
 и заполняет штамп. позиции те же, что на сборочном чертеже (берутся из sborka_drawing.py).
@@ -49,7 +49,7 @@ ROWS = [
     (PARTS, "*)", str(D.POS_PLASTINA), plastina.MARKING, plastina.NAME, "1", "*) А4, А4"),
 ], key=lambda r: int(r[2])) + [
     (STD, "", str(pos), "", item.name, str(item.count), "")
-    for pos, item in ((D.POS_SCREW, standart.SCREW), (D.POS_PIN, standart.PIN))
+    for pos, item in ((D.POS_SCREW, standart.SCREW), (D.POS_SLEEVE, standart.SLEEVE), (D.POS_PIN, standart.PIN))
 ]
 STAMP = {1: S.ASM_NAME, 2: S.ASM_MARKING, 9: K.GROUP, 110: K.DEVELOPER, 111: K.CHECKER}
 

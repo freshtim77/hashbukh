@@ -31,22 +31,22 @@ RP = P.PLATE_R
 ROW, X_M6, X_D5 = K.ROW, K.X_M6, K.X_D5
 RCB, HCB, RCL = P.CB_D / 2, P.CB_H, P.CL_D / 2          # под винты: цековка Ø11 глубиной 6, дальше Ø6,6
 R5, RPC, HPC = K.R5, P.PIN_CB_D / 2, P.PIN_CB_H         # под штифты: Ø5, цековка Ø9 глубиной 3
-X_EX, R4, CSK = P.X_EXTRA, P.D_CSK / 2, P.CSK           # Ø4 с зенковкой 1,5x45
-RB, HB = P.BOSS_D / 2, P.BOSS_H                         # выступы Ø7 вокруг Ø4, вниз на 8
+X_EX, RB = P.X_EXTRA, P.D_BUSH / 2                      # Ø7H7 под втулки
 Z_SMALL, R3 = P.SMALL_Z, P.D_SMALL / 2                  # Ø3
 
 # ================= штамп =================
 NAME, MARKING, MATERIAL = P.NAME, P.MARKING, P.MATERIAL
 SCALE_TXT = "2:1"
 MASS = "0,14"                  # кг, посчитано по размерам, плотность 7,85 г/см3
-SPEC_ROUGH = "Ra 6,3"          # как на корпусе; не нужно — поставь SPEC_ROUGH = ""
+FIT_ROUGH = "Ra 1,6"           # Ø7H7 и Ø5H7: туда запрессованы втулки и штифты; убрать знаки — FIT_ROUGH = ""
+SPEC_ROUGH = "Ra 6,3"          # остальные поверхности, как на корпусе; не нужно — поставь SPEC_ROUGH = ""
 TT = ["Общие допуски по ГОСТ 30893.1: H14, h14, ±IT14/2.",
-      "Отверстия Ø5H7 обработать совместно с корпусом {}, Ra 1,6.".format(K.MARKING)]
+      "Отверстия Ø5H7 обработать совместно с корпусом {}.".format(K.MARKING)]
 
 # ================= компоновка (мм листа, А4 вертикальный) =================
 SCALE = 2.0
-SX, SY = 60.0, 233.0           # разрез А–А: x=0, низ пластины
-TX, TY = 60.0, 152.0           # вид сверху: x=0, ось (z=0)
+SX, SY = 68.0, 233.0           # разрез А–А: x=0, низ пластины
+TX, TY = 68.0, 152.0           # вид сверху: x=0, ось (z=0)
 ISO_X, ISO_Y = 75.0, 165.0     # изометрия: начало координат модели
 ISO_AXES = (52.0, 100.0, 45.0) # длины осей на изометрии
 
@@ -68,7 +68,7 @@ def num(v):
 def section_regions(y0=0.0, rcl=RCL, rb=RB):
     """куски сечения плоскостью z=15, слева направо. y0 — высота низа пластины; rcl — радиус отверстия под
     стержень винта: в сборке зазор 0,3 мм не показываем (ГОСТ 2.109), там стенка идёт по винту. rb — радиус
-    выступа: в сборке он чуть меньше, чтобы его линия не слилась с уступом корпуса."""
+    отверстия под втулку: в сборке он чуть меньше, чтобы край втулки не слился с уступом корпуса."""
     y1 = y0 + T_
 
     def step(xc, r, rc, h, side):                    # стенка ступенчатого отверстия, снизу вверх
@@ -77,22 +77,13 @@ def section_regions(y0=0.0, rcl=RCL, rb=RB):
     left = [(0, y1), (0, y0)]
     res = []
     for wall_l, wall_r in (
-            ([(X_EX - rb, y0), (X_EX - rb, y0 - HB), (X_EX - R4, y0 - HB), (X_EX - R4, y1 - CSK), (X_EX - R4 - CSK, y1)],
-             [(X_EX + rb, y0), (X_EX + rb, y0 - HB), (X_EX + R4, y0 - HB), (X_EX + R4, y1 - CSK),
-              (X_EX + R4 + CSK, y1)]),
+            ([(X_EX - rb, y0), (X_EX - rb, y1)], [(X_EX + rb, y0), (X_EX + rb, y1)]),
             (step(X_M6[0], rcl, RCB, HCB, -1), step(X_M6[0], rcl, RCB, HCB, 1)),
             (step(X_D5, R5, RPC, HPC, -1), step(X_D5, R5, RPC, HPC, 1)),
             (step(X_M6[1], rcl, RCB, HCB, -1), step(X_M6[1], rcl, RCB, HCB, 1))):
         res.append(left + wall_l)
         left = wall_r[::-1]
     return res + [left + [(L, y0), (L, y1)]]
-
-
-def edges_d4(d2, y0=0.0):
-    """кромки Ø4 с зенковкой на дальней стенке."""
-    y1 = y0 + T_
-    for y, r in ((y0 - HB, R4), (y1 - CSK, R4), (y1, R4 + CSK)):
-        d2.ksLineSeg(X_EX - r, y, X_EX + r, y, 1)
 
 
 def outline_top(d2):
@@ -103,13 +94,12 @@ def outline_top(d2):
     K.arc3(d2, RP, -W + RP, RP, 180, 270)
 
 
-def free_holes_top(d2, T=None):
-    """отверстия у левого края сверху — в сборке они остаются пустыми."""
-    for vy in (ROW, -ROW):                           # Ø4 с зенковкой Ø7
-        d2.ksCircle(X_EX, vy, R4, 1)
-        d2.ksCircle(X_EX, vy, R4 + CSK, 1)
+def left_holes_top(d2, T=None):
+    """отверстия у левого края сверху: Ø7 под втулки и Ø3. в сборке на них же садятся втулки."""
+    for vy in (ROW, -ROW):
+        d2.ksCircle(X_EX, vy, RB, 1)
         O.put_centre(T, d2, X_EX, vy, 5.0)
-    for vy in (Z_SMALL, -Z_SMALL):                   # Ø3
+    for vy in (Z_SMALL, -Z_SMALL):
         d2.ksCircle(X_EX, vy, R3, 1)
         O.put_centre(T, d2, X_EX, vy, 3.0)
 
@@ -121,42 +111,42 @@ def section_view(d2, T=None):
     K.hatch(d2, regs, step=1.5)
     for r in regs:
         K.poly(d2, r, 1)
-    edges_d4(d2)
     for x in X_M6:
         for y, r in ((0, RCL), (T_ - HCB, RCL), (T_, RCB)):
             d2.ksLineSeg(x - r, y, x + r, y, 1)
     for y, r in ((0, R5), (T_ - HPC, R5), (T_, RPC)):
         d2.ksLineSeg(X_D5 - r, y, X_D5 + r, y, 1)
-    O.put_axis(T, d2, X_EX, -HB - 2, X_EX, T_ + 2)
-    for x in (X_D5,) + X_M6:
+    for y in (0, T_):
+        d2.ksLineSeg(X_EX - RB, y, X_EX + RB, y, 1)
+    for x in (X_EX, X_D5) + X_M6:
         O.put_axis(T, d2, x, -2, x, T_ + 2)
     d2.ksText(20.0, T_ + 11.0, 0, O.H_POS, 1, 0, "А–А")
     # отверстия — обычными размерами: диаметры сверху и снизу, глубины цековок — размерными линиями справа
-    up, dn = T_ + 7, -5
+    up, dn = T_ + 7, -8
+    sh7, sh5 = X_EX - RB - 3, X_D5 - R5 - 3          # начало полок Ø7H7 и Ø5H7, обе влево
+    if FIT_ROUGH:                                    # знаки — на продолжении полок: на стенках им нет места
+        for x, y in ((sh7, up), (sh5, dn)):
+            d2.ksLineSeg(x - 9, y, x - 22.5, y, 2)
+            O.put_rough(T, d2, x - 21, y, FIT_ROUGH)
     return [
-        ("Ø4", X_EX - R4, T_ - CSK, X_EX + R4, T_ - CSK, X_EX, up, K.H,
-         {"diam": True, "under": "2 отв.", "shelf": (X_EX - R4 - 4, up), "right": False}),
+        ("Ø7", X_EX - RB, T_, X_EX + RB, T_, X_EX, up, K.H,
+         {"diam": True, "suffix": "H7", "under": "2 отв.", "shelf": (sh7, up), "right": False}),
         ("Ø11", X_M6[0] - RCB, T_, X_M6[0] + RCB, T_, X_M6[0], up, K.H, {"diam": True}),
         ("Ø9", X_D5 - RPC, T_, X_D5 + RPC, T_, X_D5, up, K.H, {"diam": True}),
         ("Ø5", X_D5 - R5, 0, X_D5 + R5, 0, X_D5, dn, K.H,
-         {"diam": True, "suffix": "H7", "under": "2 отв.", "shelf": (X_D5 - R5 - 3, dn), "right": False}),
+         {"diam": True, "suffix": "H7", "under": "2 отв.", "shelf": (sh5, dn), "right": False}),
         ("Ø6,6", X_M6[1] - RCL, 0, X_M6[1] + RCL, 0, X_M6[1], dn, K.H,
          {"diam": True, "under": "4 отв.", "shelf": (X_M6[1] + RCL + 3, dn), "right": True}),
-        ("1,5x45", X_EX - R4, T_ - CSK, 0, T_, -4, T_ - CSK / 2, K.V,
-         {"suffix": "×45°", "shelf": (-6.5, T_ - CSK / 2), "right": False}),
         ("3", X_D5 + RPC, T_ - HPC, L, T_, L + 5, T_ - HPC / 2, K.V, {}),
         ("6", X_M6[1] + RCB, T_ - HCB, L, T_, L + 10, T_ - HCB / 2, K.V, {}),
         ("10", L, 0, L, T_, L + 15, T_ / 2, K.V, {}),
-        ("8", 0, 0, X_EX - RB, -HB, -5, -HB / 2, K.V, {}),
-        ("Ø7", X_EX - RB, -HB, X_EX + RB, -HB, X_EX, -HB - 4.5, K.H,
-         {"diam": True, "under": "2 места", "shelf": (X_EX + RB + 5, -HB - 4.5), "right": True}),
     ]
 
 
 def top_view(d2, T=None):
     """вид сверху: x вправо, вверх на листе — назад (−z)."""
     outline_top(d2)
-    free_holes_top(d2, T)
+    left_holes_top(d2, T)
     for vy in (ROW, -ROW):
         for x, r, rc in ((X_M6[0], RCL, RCB), (X_D5, R5, RPC), (X_M6[1], RCL, RCB)):
             d2.ksCircle(x, vy, r, 1)
@@ -176,7 +166,7 @@ def top_view(d2, T=None):
     for what, put in (
             ("Ø3", d3_note),
             ("R5", lambda: O.put_radius(T, d2, RP, W - RP, RP, 135, (-3.0, 23.5), under="2 места", right=False)),
-            ("линия разреза А–А", lambda: O.put_cut(T, d2, (-12.5, -ROW), (66.0, -ROW), "А"))):
+            ("линия разреза А–А", lambda: O.put_cut(T, d2, (-12.5, -ROW), (64.0, -ROW), "А"))):
         try:
             put()
         except Exception:
@@ -217,7 +207,7 @@ def make_drawing(kompas, app, api7, c):
 
     K.fill_stamp(kompas, doc, c, stamp_cols())
     if SPEC_ROUGH:
-        O.spec_rough(api7, doc, SPEC_ROUGH, warn, add_sign=False)
+        O.spec_rough(api7, doc, SPEC_ROUGH, warn, add_sign=bool(FIT_ROUGH))
     if TT:
         O.tech_demand(api7, doc, TT, warn, numbered=len(TT) > 1)
     try:

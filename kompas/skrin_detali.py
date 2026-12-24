@@ -41,7 +41,7 @@ PARTS = {
     "zazhim": dict(name="Зажим", marking="04.054.003", source="zazhim.py", iso=("+x", "-z", "+y"),
                    box=((0.0, -10.0, -10.0), (43.0, 26.0, 10.0)), origin=(21.5, 0.0, 0.0)),
     "plastina": dict(name="Пластина", marking="04.054.004", source="plastina.py", iso=("-x", "+z", "+y"),
-                     box=((0.0, -8.0, -22.0), (50.0, 10.0, 22.0)), origin=(25.0, 5.0, 0.0)),
+                     box=((0.0, 0.0, -22.0), (50.0, 10.0, 22.0)), origin=(25.0, 5.0, 0.0)),
 }
 MATERIAL = "Сталь 10 ГОСТ 1050-2013"
 SCALE_TXT = "1:1"

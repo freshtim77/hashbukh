@@ -7,9 +7,10 @@
 
 пластина лежит на корпусе сверху: к нему её тянут 4 винта М6, а от сдвига держат 2 штифта Ø5.
 ряды отверстий те же, что в корпусе, поэтому их размеры берутся из korpus.py — он должен лежать рядом.
+у левого края — два гладких отверстия Ø7H7, в них запрессованы кондукторные втулки (отдельное изделие, см. standart.py).
 
 система координат модели: ось X — вдоль пластины (x=0 — левый торец со скруглениями),
-ось Y — вверх (y=0 — низ, он ложится на корпус, y=10 — верх, выступы уходят вниз до y=-8), ось Z — поперёк, z=0 — середина.
+ось Y — вверх (y=0 — низ, он ложится на корпус, y=10 — верх), ось Z — поперёк, z=0 — середина.
 """
 
 import os
@@ -33,10 +34,7 @@ PIN_CB_H = 3.0            # глубина: по фотке точно не сн
 
 # отверстия у левого края, над уступом корпуса
 X_EXTRA = 6.0             # от левого торца
-D_CSK = 4.0               # Ø4 с зенковкой, 2 отв. (в тех же рядах ±15)
-CSK = 1.5                 # зенковка 1,5x45 -> Ø7 сверху
-BOSS_D = 7.0              # эти отверстия вытянуты вниз: под пластиной вокруг них трубчатые выступы
-BOSS_H = 8.0              # на сколько торчат; снято с фоток, точность около 1 мм — проверь штангенциркулем
+D_BUSH = 7.0              # Ø7H7, 2 отв. (в тех же рядах ±15) — под втулки ГОСТ 30086-93, насквозь, без фаски
 D_SMALL = 3.0             # Ø3, 2 отв.
 SMALL_Z = 6.5             # ±6,5 (между ними 13)
 
@@ -78,18 +76,7 @@ def build(kompas, c, c3, ax):
     except Exception as e:
         warn("скругление R{:g} углов пластины ({}) — сделай руками".format(PLATE_R, e))
 
-    # ---------- 3. трубчатые выступы снизу (пока сплошные, отверстие просверлится на шаге 4) ----------
-    rb = BOSS_D / 2
-    boss = [(X_EXTRA, [(X_EXTRA, 1), (X_EXTRA + rb, 1), (X_EXTRA + rb, -BOSS_H), (X_EXTRA, -BOSS_H)])]
-    for z in (K.HOLE_ROW_Z, -K.HOLE_ROW_Z):                 # на 1 мм заходят в пластину, чтобы срослись
-        try:
-            K.drill(part, c3, ax, z, boss, -BOSS_H - 5, 5, cut=False)
-            if not K.count_faces(part, c3, X_EXTRA + rb, -BOSS_H / 2, z):
-                raise RuntimeError("выступа нет на месте")
-        except Exception:
-            warn("выступ Ø{:g} на z={} — {}".format(BOSS_D, z, traceback.format_exc().splitlines()[-1]))
-
-    # ---------- 4. отверстия ----------
+    # ---------- 3. отверстия ----------
     up, low = PLATE_T + 1, -1.0             # контуры чуть длиннее пластины, чтобы срез был чистый
 
     def screw(xc):
@@ -103,16 +90,11 @@ def build(kompas, c, c3, ax):
     def plain(xc, d):
         return xc, [(xc, up), (xc + d / 2, up), (xc + d / 2, low), (xc, low)]
 
-    def csk(xc):
-        r = D_CSK / 2
-        end = -BOSS_H - 1                   # сквозь пластину и выступ
-        return xc, [(xc, up), (xc + r + CSK + 1, up), (xc + r, PLATE_T - CSK), (xc + r, end), (xc, end)]
-
-    row = [csk(X_EXTRA), screw(K.X_M6[0]), pin(K.X_D5), screw(K.X_M6[1])]
+    row = [plain(X_EXTRA, D_BUSH), screw(K.X_M6[0]), pin(K.X_D5), screw(K.X_M6[1])]
     for z, items in ((K.HOLE_ROW_Z, row), (-K.HOLE_ROW_Z, row),
                      (SMALL_Z, [plain(X_EXTRA, D_SMALL)]), (-SMALL_Z, [plain(X_EXTRA, D_SMALL)])):
         try:
-            K.drill(part, c3, ax, z, items, -BOSS_H - 5, PLATE_T + 5)
+            K.drill(part, c3, ax, z, items, -5, PLATE_T + 5)
             x, d = (X_EXTRA, D_SMALL) if abs(z) == SMALL_Z else (K.X_D5, K.PIN_D)
             if K.count_faces(part, c3, x + d / 2, PLATE_T / 2, z) != 1:
                 warn("отверстия на z={} — проверь, что встали на свои места".format(z))
