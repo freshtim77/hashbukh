@@ -28,7 +28,6 @@ L = 80.0
 R_S = 4.0           # стержень M8
 R_MINOR = 3.4       # тонкая линия резьбы (внутренний диаметр M8 ~ 6,8)
 THREAD_L = 44.0
-THREAD_TOL = "-6g"  # поле допуска резьбы на стержне (средний класс, ГОСТ 16093)
 X_C = 56.0          # начало буртика
 R_C = 8.0           # буртик Ø16
 X_H = 66.0          # начало головки
@@ -36,7 +35,9 @@ R_H = 13.0          # головка Ø26
 R_R = 11.0          # выточка Ø22
 RECESS_DEPTH = 5.0
 CH = 1.0
-X_WAVE = 60.0       # где проходит волнистая линия местного разреза (в буртике)
+# линия обрыва местного разреза: от торца головки у буртика наискосок к правому торцу, чуть ниже оси — как на листе
+CUT = ((66.0, -10.6), (69.0, -7.6), (72.5, -5.4), (76.0, -3.4), (80.0, -1.6))
+KNURL_Y = 5.0       # рифление показываем не на всей головке, а у образующей (ГОСТ 2.305 так разрешает)
 
 # ================= штамп =================
 NAME = "Винт"
@@ -158,15 +159,41 @@ def poly(d2, pts, style=1, closed=True):
 
 
 # ---------------------------------------------------------------------------
-def wave_points():
-    """волнистая линия обрыва в буртике: от оси до нижней образующей."""
-    pts = []
-    n = 16
-    for i in range(n + 1):
-        y = -R_C * i / n
-        x = X_WAVE + 0.7 * math.sin(math.pi * 2 * i / n)
-        pts.append((x, y))
-    return pts
+def wave_points(amp=0.35, waves=2.5):
+    """линия обрыва местного разреза на головке: плавная кривая через точки CUT с небольшой волной."""
+    pts = [CUT[0]] + list(CUT) + [CUT[-1]]
+    path = []
+    for (x0, y0), (x1, y1), (x2, y2), (x3, y3) in zip(pts, pts[1:], pts[2:], pts[3:]):
+        for i in range(12):
+            t = i / 12.0
+            path.append(tuple(0.5 * (2 * b1 + (c - a0) * t + (2 * a0 - 5 * b1 + 4 * c - d) * t * t
+                                     + (3 * b1 - a0 - 3 * c + d) * t ** 3)
+                              for a0, b1, c, d in ((x0, x1, x2, x3), (y0, y1, y2, y3))))
+    path.append(CUT[-1])
+    res, n = [path[0]], len(path) - 1
+    for i in range(1, n):
+        (xa, ya), (xb, yb) = path[i - 1], path[i + 1]
+        ln, off = math.hypot(xb - xa, yb - ya), amp * math.sin(2 * math.pi * waves * i / n)
+        res.append((path[i][0] - (yb - ya) / ln * off, path[i][1] + (xb - xa) / ln * off))
+    return res + [path[-1]]
+
+
+def cut_split(wave):
+    """линия обрыва до дна выточки и её высота на этом дне: дальше вправо металла в разрезе нет."""
+    xr = L - RECESS_DEPTH
+    for i, ((x1, y1), (x2, y2)) in enumerate(zip(wave, wave[1:])):
+        if x1 <= xr <= x2:
+            y = y1 + (y2 - y1) * (xr - x1) / (x2 - x1)
+            return wave[:i + 1] + [(xr, y)], y
+    raise ValueError("линия обрыва не доходит до выточки")
+
+
+def cut_y(wave, x):
+    """высота линии обрыва на данном x."""
+    for (x1, y1), (x2, y2) in zip(wave, wave[1:]):
+        if x1 <= x <= x2:
+            return y1 + (y2 - y1) * (x - x1) / (x2 - x1)
+    raise ValueError("x вне линии обрыва")
 
 
 def clip_segment(x0, y0, dx, dy, xmin, xmax, ymin, ymax):
@@ -188,47 +215,19 @@ def clip_segment(x0, y0, dx, dy, xmin, xmax, ymin, ymax):
 
 
 def geometry(d2, T=None):
-    # ---- верхняя половина: вид ----
-    upper = [
-        (0, 0), (0, R_S - CH), (CH, R_S), (X_C, R_S),
-        (X_C, R_C - CH), (X_C + CH, R_C), (X_H, R_C),
-        (X_H, R_H - CH), (X_H + CH, R_H), (L - CH, R_H), (L, R_H - CH), (L, 0),
-    ]
-    poly(d2, upper, 1, closed=False)
+    # ---- наружный контур: снизу и сверху одинаковый ----
+    half = [(0, 0), (0, R_S - CH), (CH, R_S), (X_C, R_S), (X_C, R_C - CH), (X_C + CH, R_C), (X_H, R_C),
+            (X_H, R_H - CH), (X_H + CH, R_H), (L - CH, R_H), (L, R_H - CH), (L, 0)]
+    poly(d2, half, 1, closed=False)
+    poly(d2, [(x, -y) for x, y in half], 1, closed=False)
 
-    # ---- нижняя половина: вид до волнистой линии, дальше разрез ----
-    lower = [
-        (0, 0), (0, -(R_S - CH)), (CH, -R_S), (X_C, -R_S),
-        (X_C, -(R_C - CH)), (X_C + CH, -R_C), (X_H, -R_C),
-        (X_H, -(R_H - CH)), (X_H + CH, -R_H), (L - CH, -R_H), (L, -(R_H - CH)), (L, -R_R),
-        (L - RECESS_DEPTH, -R_R), (L - RECESS_DEPTH, 0),
-    ]
-    poly(d2, lower, 1, closed=False)
-
-    # кромки фасок (видимые)
-    d2.ksLineSeg(CH, -R_S, CH, R_S, 1)                 # фаска стержня
-    d2.ksLineSeg(X_C + CH, -R_C, X_C + CH, R_C, 1)     # фаска буртика
-    d2.ksLineSeg(X_C, -R_S, X_C, R_S, 1)               # торец буртика перед стержнем
-    d2.ksLineSeg(X_H, 0, X_H, R_C, 1)                  # торец головки перед буртиком (верх — вид)
-    d2.ksLineSeg(X_H + CH, 0, X_H + CH, R_H, 1)        # фаска головки (слева), только в виде
-    d2.ksLineSeg(L - CH, 0, L - CH, R_H, 1)            # фаска головки (справа), только в виде
-    d2.ksLineSeg(L, -R_R, L, 0, 1)                     # кромка выточки на торце (видна в разрезе)
-
-    # резьба M8: граница — сплошная основная, внутренний диаметр — тонкая
-    d2.ksLineSeg(THREAD_L, -R_S, THREAD_L, R_S, 1)
-    x0 = CH - (R_S - R_MINOR)                          # от скоса фаски, а не от торца
-    d2.ksLineSeg(x0, R_MINOR, THREAD_L, R_MINOR, 2)
-    d2.ksLineSeg(x0, -R_MINOR, THREAD_L, -R_MINOR, 2)
-
-    # волнистая линия местного разреза
+    # ---- местный разрез головки: видно выточку Ø22 ----
     wave = wave_points()
+    metal, y_rec = cut_split(wave)
+    xr = L - RECESS_DEPTH
+    poly(d2, [(L, -R_R), (xr, -R_R), (xr, y_rec)], 1, closed=False)
     poly(d2, wave, 2, closed=False)
-
-    # штриховка разреза (нижняя половина буртика справа от волны + головка с выточкой)
-    region = wave + [
-        (X_H, -R_C), (X_H, -(R_H - CH)), (X_H + CH, -R_H), (L - CH, -R_H),
-        (L, -(R_H - CH)), (L, -R_R), (L - RECESS_DEPTH, -R_R), (L - RECESS_DEPTH, 0),
-    ]
+    region = metal + [(xr, -R_R), (L, -R_R), (L, -(R_H - CH)), (L - CH, -R_H), (X_H + CH, -R_H), (X_H, -(R_H - CH))]
     try:
         d2.ksHatch(0, 45, 1.5, 0, 0, 0)
         poly(d2, region, 1, closed=True)
@@ -236,22 +235,33 @@ def geometry(d2, T=None):
     except Exception:
         warn("штриховка разреза")
 
-    # рифление косое: тонкие наклонные линии на головке (верхняя половина, нижняя — в разрезе)
+    # кромки фасок и торцы (видимые); на головке — до линии обрыва
+    d2.ksLineSeg(CH, -R_S, CH, R_S, 1)                 # фаска стержня
+    d2.ksLineSeg(X_C, -R_S, X_C, R_S, 1)               # торец буртика перед стержнем
+    d2.ksLineSeg(X_C + CH, -R_C, X_C + CH, R_C, 1)     # фаска буртика
+    d2.ksLineSeg(X_H, -R_C, X_H, R_C, 1)               # торец головки перед буртиком
+    for x in (X_H + CH, L - CH):                       # фаски головки
+        d2.ksLineSeg(x, cut_y(wave, x), x, R_H, 1)
+
+    # резьба M8: граница — сплошная основная, внутренний диаметр — тонкая
+    d2.ksLineSeg(THREAD_L, -R_S, THREAD_L, R_S, 1)
+    x0 = CH - (R_S - R_MINOR)                          # от скоса фаски, а не от торца
+    d2.ksLineSeg(x0, R_MINOR, THREAD_L, R_MINOR, 2)
+    d2.ksLineSeg(x0, -R_MINOR, THREAD_L, -R_MINOR, 2)
+
+    # рифление косое: тонкие наклонные линии между кромками фасок
     try:
-        # на всю видимую (верхнюю) половину головки между кромками фасок
-        xmin, xmax, ymin, ymax = X_H + CH, L - CH, 0.0, R_H
+        xmin, xmax, ymin, ymax = X_H + CH, L - CH, KNURL_Y, R_H
         dx, dy = math.cos(math.radians(60)), math.sin(math.radians(60))
         step = 1.2
-        k = -40
-        while k <= 40:
+        for k in range(-40, 41):
             seg = clip_segment(xmin + k * step, ymin, dx, dy, xmin, xmax, ymin, ymax)
             if seg:
                 d2.ksLineSeg(seg[0], seg[1], seg[2], seg[3], 2)
-            k += 1
     except Exception:
         warn("линии рифления")
 
-    O.put_axis_gaps(T, d2, 0, (-3, 45, 54, L + 1))                # разрыв под числами Ø8 и Ø16
+    O.put_axis_gaps(T, d2, 0, (-3, 26, 31, 46, 51.5, L + 2))      # разрывы под числами M8 и Ø16
 
 
 # ---------------------------------------------------------------------------
@@ -263,9 +273,8 @@ def dim_list():
         ("10", X_C, -(R_C - CH), X_H, -R_C, X_C + 5, -17.5, H, {}),
         ("5", L - RECESS_DEPTH, -R_R, L, -R_R, L - 2.5, -17.5, H, {}),
         ("44", 0, R_S - CH, THREAD_L, R_S, THREAD_L / 2, 17, H, {}),
-        ("M8", 30, R_S, 30, -R_S, 30, 0, V, {"prefix": "M", "suffix": THREAD_TOL, "shelf": (32.0, 8.0), "right": True}),
-        ("Ø8 (гладкая часть)", 48.5, R_S, 48.5, -R_S, 48.5, 0, V, {"diam": True}),
-        ("Ø16", X_C + CH, R_C, X_C + CH, -R_C, 53, 0, V, {"diam": True}),
+        ("M8", 30, R_S, 30, -R_S, 30, 0, V, {"prefix": "M"}),
+        ("Ø16", X_C + CH, R_C, X_C + CH, -R_C, 51, 0, V, {"diam": True}),
         ("Ø26", L - CH, R_H, L - CH, -R_H, 85, 0, V, {"diam": True}),
         # фасок 1×45° на детали четыре: одна на стержне, одна на буртике и две на головке
         ("1x45 (стержень)", 0, -(R_S - CH), CH, -R_S, 6, -10, H, {"suffix": deg}),

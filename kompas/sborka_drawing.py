@@ -15,15 +15,16 @@
   3 Зажим             04.054.003
   4 Пластина          04.054.004
   5 Винт М6х10        ГОСТ 1491-80
-  6 Втулка П 4х16     ГОСТ 26238-93
-  7 Штифт 5х18        ГОСТ 3128-70
+  6 Втулка П 2,5х9    ГОСТ 26238-93
+  7 Втулка П 4х16     ГОСТ 26238-93
+  8 Штифт 5х18        ГОСТ 3128-70
 
 запуск:
   python sborka_drawing.py        — оба файла
   python sborka_drawing.py main   — только сборочный чертёж
   python sborka_drawing.py iso    — только модель сборочной единицы
 нужны рядом korpus_drawings.py и plastina_drawings.py (общие функции), oform7.py (инструменты оформления),
-korpus.py, plastina.py, standart.py и sborka.py (размеры и обозначения).
+korpus.py, plastina.py, standart.py и sborka.py (размеры и обозначения), vint_drawings.py (разрез головки винта).
 """
 
 import math
@@ -36,6 +37,7 @@ import oform7 as O
 import plastina_drawings as PD
 import sborka as S
 import standart as N
+import vint_drawings as VD
 
 NAME = "Кондуктор"
 DOC_TYPE = "Сборочный чертеж"
@@ -56,7 +58,7 @@ ROW, X_D5, X_M6, TIP = K.ROW, K.X_D5, K.X_M6, K.TIP
 X_EX, Z_SMALL = PD.X_EX, PD.Z_SMALL
 PY = K.BODY_H         # пластина лежит на верху корпуса
 TOP = PY + PD.T_      # верх пластины
-XCONE4 = 37.0 + (10.0 - 4.0) / (6.6 / 9.0)    # где конус корпуса сужается до Ø8 винта (~45,2)
+XCONE4 = K.XK         # где конус корпуса сужается до Ø8 винта
 
 # зазор между головкой М6 и цековкой — 0,5 мм; на бумаге рисуем 0,8, иначе две линии сольются (ГОСТ 2.303, 2.305)
 R_HEAD = PD.RCB - 0.8
@@ -142,23 +144,24 @@ def front_view(d2, T=None):
         poly(d2, [(vx(l), AY + sgn * r) for l, r in VINT_UP], 1, closed=False)
         d2.ksLineSeg(vx(80), AY + sgn * 11, vx(80), AY + sgn * 12, 1)
     d2.ksLineSeg(vx(0), AY - 3, vx(0), AY + 3, 1)
-    for l, r in ((1, 4), (56, 7), (57, 8), (66, 12), (67, 13)):
+    for l, r in ((1, 4), (56, 7), (57, 8)):
         d2.ksLineSeg(vx(l), AY - r, vx(l), AY + r, 1)
     # резьба M8 на винте (44 от конца): внутренний диаметр — тонкая, граница — основная
     for sgn in (1, -1):                             # от скоса фаски на конце; зазор 0,8 мм — см. korpus_drawings.py
         d2.ksLineSeg(vx(K.RM - 3), AY + sgn * K.RM, vx(44), AY + sgn * K.RM, 2)
     d2.ksLineSeg(vx(44), AY - 4, vx(44), AY + 4, 1)
-    # головка: верхняя половина — вид с косым рифлением, нижняя — местный разрез (видна выточка Ø22 x 5)
-    d2.ksLineSeg(vx(80), AY - 11, vx(80), AY + 11, 1)    # торец головки, снизу — край выточки
-    d2.ksLineSeg(vx(79), AY, vx(79), AY + 13, 1)    # кромка фаски
-    knurl(d2, vx(79), vx(67), AY, AY + 13)
-    xw = vx(68)
-    wave = wave_v(xw, AY, AY - 13, amp=0.5, period=5)
-    head = wave + [(vx(79), AY - 13), (vx(80), AY - 12), (vx(80), AY - 11), (vx(75), AY - 11),
-                   (vx(75), AY)]
+    # головка: вид с косым рифлением, внизу — местный разрез по выточке Ø22 x 5, граница та же, что на чертеже винта
+    wave = VD.wave_points()
+    metal, y_rec = VD.cut_split(wave)
+    d2.ksLineSeg(vx(80), AY - 11, vx(80), AY + 11, 1)    # торец головки
+    d2.ksLineSeg(vx(66), AY - 12, vx(66), AY + 12, 1)    # торец у буртика
+    for l in (67, 79):                              # кромки фасок — до линии обрыва
+        d2.ksLineSeg(vx(l), AY + VD.cut_y(wave, l), vx(l), AY + 13, 1)
+    knurl(d2, vx(79), vx(67), AY + VD.KNURL_Y, AY + 13)
+    head = [(vx(l), AY + y) for l, y in metal + [(75, -11), (80, -11), (80, -12), (79, -13), (67, -13), (66, -12)]]
     hatch(d2, [head], angle=45, step=2.0)
-    poly(d2, wave, 2, closed=False)
-    poly(d2, [(vx(80), AY - 11), (vx(75), AY - 11), (vx(75), AY)], 1, closed=False)
+    poly(d2, [(vx(l), AY + y) for l, y in wave], 2, closed=False)
+    poly(d2, [(vx(80), AY - 11), (vx(75), AY - 11), (vx(75), AY + y_rec)], 1, closed=False)
 
     # осевые
     O.put_axis(T, d2, vx(80) - 3, AY, 53, AY)
@@ -242,7 +245,7 @@ def top_view(d2, T=None):
     K.base_top(d2)                                  # основание
     d2.ksLineSeg(0, -K.W, PD.RP, -K.W, 1)           # кромка корпуса, видна под скруглением пластины
     PD.outline_top(d2)
-    PD.left_holes_top(d2, T)                        # Ø7 и Ø5 здесь — наружный край втулок
+    PD.left_holes_top(d2, T, ch=0)                  # Ø7 и Ø5 здесь — наружный край втулок
     for vy in (ROW, -ROW):
         d2.ksCircle(X_EX, vy, N.B_IN / 2, 1)        # отверстие втулки
         d2.ksCircle(X_EX, math.copysign(Z_SMALL, vy), N.M_IN / 2, 1)
@@ -250,9 +253,8 @@ def top_view(d2, T=None):
             d2.ksCircle(x, vy, PD.RCB, 1)
             screw_top(d2, x, vy)
             O.put_centre(T, d2, x, vy, PD.RCB + 0.9)
-        d2.ksCircle(X_D5, vy, PD.RPC, 1)            # цековка и штифт в ней
-        d2.ksCircle(X_D5, vy, N.S_D / 2, 1)
-        O.put_centre(T, d2, X_D5, vy, PD.RPC + 0.9)
+        d2.ksCircle(X_D5, vy, N.S_D / 2, 1)         # штифт
+        O.put_centre(T, d2, X_D5, vy, N.S_D / 2 + 1.5)
     # крюк зажима (виден только левее пластины)
     d2.ksLineSeg(CL_X0, -10, CL_X0, 10, 1)
     d2.ksLineSeg(CL_X0, 10, 0, 10, 1)
@@ -322,7 +324,7 @@ def section_aa(d2, T=None):
     m1, m2 = X_M6
     body = ([(0, 6), (50, 6), (50, 50)] + screw_hole(m2) + K.d5_hole(X_D5) + screw_hole(m1) +
             [(10, 50), (10, HY + K.RS), (K.X2, HY + K.RS), (K.X2, HY - K.RS), (10, HY - K.RS), (10, 35), (0, 35)])
-    plate, sleeve = PD.section_regions(PY, rcl=N.V_D / 2, rb=R_SL), sleeve_regions()
+    plate, sleeve = PD.section_regions(PY, rcl=N.V_D / 2, rb=R_SL, ch=0), sleeve_regions()
     hatch(d2, [body], angle=45, step=2.0)
     hatch(d2, plate, angle=135, step=2.0)
     hatch(d2, sleeve, angle=45, step=1.0)           # навстречу пластине и чаще, чем у корпуса
@@ -331,8 +333,8 @@ def section_aa(d2, T=None):
     d2.ksLineSeg(0, 0, 50, 0, 1)                    # видимый за плоскостью низ основания
     d2.ksLineSeg(0, 0, 0, 6, 1)
     d2.ksLineSeg(50, 0, 50, 6, 1)
-    # край цековок на дальней стенке: без него куски пластины «висят»
-    for x, r in ((m1, PD.RCB), (X_D5, PD.RPC), (m2, PD.RCB)):
+    # край отверстий на дальней стенке: без него куски пластины «висят»
+    for x, r in ((m1, PD.RCB), (X_D5, PD.R5), (m2, PD.RCB)):
         d2.ksLineSeg(x - r, TOP, x + r, TOP, 1)
     for y in (SL_Y, TOP):                           # кромки отверстия втулки на дальней стенке
         d2.ksLineSeg(X_EX - N.B_IN / 2, y, X_EX + N.B_IN / 2, y, 1)

@@ -40,8 +40,9 @@ BODY_H = 50.0             # верх корпуса (как на чертеже:
 AXIS_Y = 20.0             # ось расточки от низа
 BORE_D = 20.0
 BORE_X1 = BODY_X0 + 32.0  # Ø20 глубиной 32 -> x = 37
-M8_L = 4.0                # резьба M8 в стенке, длина 4
-M8_D = 8.0
+M8_L = 4.0                # резьба M8 у правого торца, длина 4
+M8_D = 8.0                # от конуса до резьбы — гладкое Ø8, чтобы винт М8 прошёл
+CONE_X = BORE_X1 + (BORE_D - M8_D) / 2 / math.tan(math.radians(59))     # конус на дне Ø20 — от сверла 118°, как на листе
 M8_DMINOR = 6.8           # отверстие под резьбу M8 (сверло 6,8)
 
 # отверстие вдоль оси на высоте 40 и паз поперёк него
@@ -308,14 +309,15 @@ def build(kompas, c, c3, ax):
     if not count_faces(part, c3, BODY_X0, 32, -15) or not count_faces(part, c3, 0, 32, 16):
         warn("выборка под зажим — проверь: сзади (z<10) дно на x=5, спереди корпус вровень с торцом основания")
 
-    # ---------- 4. расточка Ø20 + конус + отверстие под M8 (вырез вращением) ----------
+    # ---------- 4. расточка Ø20 + конус + Ø8 + отверстие под M8 (вырез вращением) ----------
     sketch, sk = sketch_on(part, c3, xoy)
     d2 = sk.BeginEdit()
     d2.ksLineSeg(-5, AXIS_Y, BASE_L + 5, AXIS_Y, 3)
-    rb, rm = BORE_D / 2, M8_DMINOR / 2
+    rb, r8, rm = BORE_D / 2, M8_D / 2, M8_DMINOR / 2
     x_m8 = BASE_L - M8_L
     poly(d2, [
         (-1, AXIS_Y), (-1, AXIS_Y + rb), (BORE_X1, AXIS_Y + rb),
+        (CONE_X, AXIS_Y + r8), (x_m8, AXIS_Y + r8),
         (x_m8, AXIS_Y + rm), (BASE_L + 1, AXIS_Y + rm), (BASE_L + 1, AXIS_Y),
     ])
     sk.EndEdit()

@@ -1057,7 +1057,7 @@ def dim_layout(dim, k=1.0):
     outside = gap < ARROW_OUT and not opt.get("inside")
     if opt.get("shelf"):
         return txt, outside, opt["shelf"], opt.get("right", True)
-    if gap >= max(text_w(txt), text_w(opt.get("under", ""))) + 1.5:
+    if opt.get("fit") or gap >= max(text_w(txt), text_w(opt.get("under", ""))) + 1.5:
         return txt, outside, None, True
     if o == "H":
         right = x3 >= (lo + hi) / 2
@@ -1069,7 +1069,7 @@ def dim_layout(dim, k=1.0):
 def put_dims(api7, c, view, dims, warn, scale=1.0):
     """линейные размеры. dims — список (имя, x1, y1, x2, y2, x3, y3, "H"/"V", опции).
     опции: diam, prefix, suffix, under (строка под линией); shelf=(x, y) и right — надпись на полке;
-    inside — стрелки внутрь, даже если зазор чуть меньше ARROW_OUT.
+    inside — стрелки внутрь, даже если зазор чуть меньше ARROW_OUT; fit — число между выносными, даже если тесно.
     число, которое не влезает между выносными, само уходит на полку — см. dim_layout."""
     sc = api7.ISymbols2DContainer(view)
     orient = {"H": getattr(c, "ksLinDHorizontal", 1), "V": getattr(c, "ksLinDVertical", 2)}
@@ -1140,11 +1140,12 @@ def spec_rough(api7, doc, value, warn, sign_type=0, add_sign=True):
         return False
 
 
-def tech_demand(api7, doc, lines, warn, numbered=True):
+def tech_demand(api7, doc, lines, warn, numbered=True, box=None):
     """технические требования: Оформление → Технические требования, пункты пронумерованы
     (numbered=False — без номера, когда пункт один;
     нумерация абзацев КОМПАСа: ksTNumbNewNumber = 2 у первого, ksTNumbNumber = 1 у остальных;
-    если нумерацию через API включить не вышло — номера «1.», «2.» пишутся в сам текст)."""
+    если нумерацию через API включить не вышло — номера «1.», «2.» пишутся в сам текст).
+    box — (x1, y1, x2, y2) на листе, мм: поставить туда, а не над штампом."""
     try:
         dd = api7.IDrawingDocument(doc)
         td = dd.TechnicalDemand
@@ -1174,7 +1175,9 @@ def tech_demand(api7, doc, lines, warn, numbered=True):
                         pass
             except Exception:
                 pass
-        _put(td, "AutoPlacement", True)
+        _put(td, "AutoPlacement", not box)
+        if box:
+            td.BlocksGabarits = [float(v) for v in box]
         if not td.Update():
             raise RuntimeError("Update() = False")
         return True

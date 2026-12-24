@@ -26,7 +26,7 @@ import traceback
 
 import oform7 as O
 # обозначение и размеры отверстий под крепёж — одни на все скрипты, меняются в korpus.py
-from korpus import M6_THREAD, MARKING, V_DEPTH
+from korpus import CONE_X, M6_THREAD, MARKING, V_DEPTH
 
 # ================= размеры (как в korpus.py) =================
 L = 50.0                       # длина основания
@@ -41,13 +41,13 @@ STEP_H, BODY_H = 35.0, 50.0
 AY = 20.0                      # ось расточки
 RB = 10.0                      # Ø20
 XB = 37.0                      # конец Ø20 (5 + 32)
+XK = CONE_X                    # конец конуса от сверла, дальше Ø8 до резьбы
 XM = 46.0                      # начало M8 (50 - 4)
 # резьба: тонкая линия — по наружному диаметру, основная — на 0,8 мм ближе к оси. по-настоящему там 0,6 у M8
 # и 0,5 у M6, но ГОСТ 2.311 требует на листе не меньше 0,8 (и не больше шага), иначе линии сливаются
 RM, RM_MAJ = 3.2, 4.0          # M8
 R6, R6_MAJ = 2.2, 3.0          # M6
 THREAD_TOL = ""                # поле допуска резьбы в отверстиях: на листе просто M6 и M8; нужно — поставь "-6H"
-M6_DRILL_DIM = False           # глубина сверления под M6 (10): на листе её нет; нужна — поставь True
 HY = 40.0                      # ось отверстия Ø5
 R5, R10 = 2.5, 5.0             # Ø5 насквозь, Ø10 справа
 RS, X2 = 1.0, 13.0             # сквозной поперёк паз 2x3: полуширина и дно (10 + 3)
@@ -69,14 +69,14 @@ DEVELOPER = "Овчаренко Т.Д."
 CHECKER = "Савченко Н.В."
 GROUP = "Гр. 2210"
 MASS = "0,68"                  # кг, посчитано по размерам, плотность 7,85 г/см3
-PIN_ROUGH = "Ra 1,6"           # отверстия Ø5H7: в них забивают штифты
+PIN_ROUGH = "Ra 1,6"           # отверстия Ø5: в них забивают штифты
 BORE_ROUGH = "Ra 3,2"          # Ø20: в нём ходит зажим. 3,2 здесь и ниже — типовые, на листе их не было;
 THREAD_ROUGH = "Ra 3,2"        # резьба M8 и M6          знак не нужен — поставь ""
 BASE_ROUGH = "Ra 3,2"          # низ основания: на нём корпус стоит
 SPEC_ROUGH = "Ra 6,3"          # остальные поверхности, правый верхний угол с «(√)». НА ЛИСТЕ КОРПУСА ЕГО НЕТ,
                                # взято с листа зажима; не нужно — поставь SPEC_ROUGH = ""
 TT = ["Общие допуски по ГОСТ 30893.1: H14, h14, ±IT14/2.",      # типовой пункт, на листе его не было
-      "Отверстия Ø5H7 обработать совместно с пластиной 04.054.004."]
+      "Отверстия Ø5 обработать совместно с пластиной 04.054.004."]
 
 # ================= компоновка (мм листа, А3 горизонтальный — как твой лист) =================
 FX, FY = 90.0, 188.0           # фронтальный разрез: точка x=0, y=0 детали
@@ -177,8 +177,8 @@ def slot_front(d2):
 
 def front_view(d2, T=None):
     """фронтальный разрез по оси расточки (плоскость z=0). x вправо, y вверх."""
-    L1 = [(0, GH), (L, GH), (L, AY - RM), (XM, AY - RM), (XB, AY - RB), (0, AY - RB)]
-    M = [(X0, AY + RB), (XB, AY + RB), (XM, AY + RM), (L, AY + RM), (L, HY - R10),
+    L1 = [(0, GH), (L, GH), (L, AY - RM), (XM, AY - RM), (XM, AY - RM_MAJ), (XK, AY - RM_MAJ), (XB, AY - RB), (0, AY - RB)]
+    M = [(X0, AY + RB), (XB, AY + RB), (XK, AY + RM_MAJ), (XM, AY + RM_MAJ), (XM, AY + RM), (L, AY + RM), (L, HY - R10),
          (XCB, HY - R10), (XC5, HY - R5), (XS, HY - R5), (XS, STEP_H), (X0, STEP_H)]
     U = [(XS, HY + R5), (XC5, HY + R5), (XCB, HY + R10), (L, HY + R10), (L, BODY_H), (XS, BODY_H)]
     hatch(d2, [L1, M, U])
@@ -191,6 +191,7 @@ def front_view(d2, T=None):
     d2.ksLineSeg(L, 0, L, GH, 1)
     d2.ksLineSeg(X0, AY - RB, X0, AY + RB, 1)    # кромка расточки на дне выборки
     d2.ksLineSeg(XB, AY - RB, XB, AY + RB, 1)    # переход Ø20 -> конус
+    d2.ksLineSeg(XK, AY - RM_MAJ, XK, AY + RM_MAJ, 1)   # конус -> Ø8
     d2.ksLineSeg(XM, AY - RM_MAJ, XM, AY + RM_MAJ, 1)   # граница резьбы M8
     d2.ksLineSeg(XM, AY - RM_MAJ, L, AY - RM_MAJ, 2)    # наружный диаметр M8 — тонкая
     d2.ksLineSeg(XM, AY + RM_MAJ, L, AY + RM_MAJ, 2)
@@ -215,15 +216,16 @@ def front_view(d2, T=None):
         ("2,5x45 (переход Ø5-Ø10)", XC5, HY + R5, XCB, HY + R10, XC5, BODY_H + 20, H, {"suffix": "×45°"}),
         ("10 (уступ)", 0, BASE_H, XS, BODY_H, XS / 2, BODY_H + 20, H, {}),
         # слева
-        # высота паза 2 — на виде слева, как на листе: второй раз её не ставят (ГОСТ 2.307); Ø5 — внутри отверстия, на полке
-        ("Ø5", 21, HY - R5, 21, HY + R5, 21, HY, V, {"diam": True, "shelf": (30.0, BODY_H + 6), "right": True}),
+        # высота паза 2 — на виде слева, как на листе: второй раз её не ставят (ГОСТ 2.307)
+        ("Ø5", XS, HY - R5, XS, HY + R5, -14, HY, V, {"diam": True}),
         ("Ø20", X0, AY - RB, X0, AY + RB, -12, AY, V, {"diam": True}),
         # справа
         ("Ø10", L, HY - R10, L, HY + R10, L + 12, HY, V, {"diam": True}),
         ("M8", L, AY - RM_MAJ, L, AY + RM_MAJ, L + 12, AY, V, {"prefix": "M", "suffix": THREAD_TOL}),
         # снизу
+        ("5", 0, 0, X0, AY - RB, X0 / 2, -12, H, {}),
         ("32", X0, AY - RB, XB, AY - RB, (X0 + XB) / 2, -12, H, {}),
-        ("4", XM, AY - RM_MAJ, L, 0, L, -12, H, {}),
+        ("4", XM, AY - RM_MAJ, L, 0, L, -12, H, {"fit": True}),         # число — между выносными: справа его зачеркнули
     ]
 
 
@@ -317,7 +319,7 @@ def rough_below(T, d2, px, py, x, y, value):
 def left_view(d2, T=None):
     """вид слева: горизонталь = z (вправо — к нам), вертикаль = y. местные разрезы у отверстий."""
     m6, d5 = -ROW, ROW
-    y_m6, y_d5 = BODY_H + 14, BODY_H + 22             # размерные линии M6 и Ø5H7, как на листе: Ø5H7 выше
+    y_m6, y_d5 = BODY_H + 14, BODY_H + 22             # размерные линии M6 и Ø5, как на листе: Ø5 выше
     # основание с пазом. между z=0 и z=22 линии на y=10 нет: там корпус заподлицо с торцом основания
     poly(d2, [(0, BASE_H), (-ZB, BASE_H), (-ZB, 0), (-GB, 0), (-GT, GH), (GT, GH), (GB, 0),
               (ZF, 0), (ZF, BASE_H), (W, BASE_H)], closed=False)
@@ -352,13 +354,12 @@ def left_view(d2, T=None):
     O.put_axis(T, d2, -RB - 3, AY, RB + 3, AY)
     O.put_axis(T, d2, -5, HY, 5, HY)
 
-    # шероховатость отверстия под штифт — на продолжении размерной линии Ø5H7: на стенке знаку нет места (ГОСТ 2.309, 2.1)
+    # шероховатость отверстия под штифт — на продолжении размерной линии Ø5: на стенке знаку нет места (ГОСТ 2.309, 2.1)
     if PIN_ROUGH:
-        d2.ksLineSeg(W + 18.0, y_d5, W + 31.0, y_d5, 2)
-        O.put_rough(T, d2, W + 26.5, y_d5, PIN_ROUGH)
-    if THREAD_ROUGH:                                  # M6: на продолжении размерной линии, за надписью «4 отв. M6»
-        d2.ksLineSeg(-W - 18.0, y_m6, -W - 59.0, y_m6, 2)
-        O.put_rough(T, d2, -W - 54.0, y_m6, THREAD_ROUGH)
+        d2.ksLineSeg(W + 12.0, y_d5, W + 42.0, y_d5, 2)
+        O.put_rough(T, d2, W + 18.0, y_d5, PIN_ROUGH)
+    if THREAD_ROUGH:                                  # M6: знак на самой размерной линии, между отверстием и надписью
+        O.put_rough(T, d2, -W - 27.0, y_m6, THREAD_ROUGH)
     if BASE_ROUGH:
         rough_below(T, d2, -30.0, 0, -37.0, -13.0, BASE_ROUGH)
 
@@ -366,13 +367,14 @@ def left_view(d2, T=None):
         ("44", -W, BODY_H, W, BODY_H, 0, BODY_H + 34, H, {}),
         # глубины — размерными линиями от верхней плоскости: резьба, сверление; конус от сверла в глубину не входит
         ("4 отв. M6", m6 - R6_MAJ, BODY_H, m6 + R6_MAJ, BODY_H, m6, y_m6, H,
-         {"prefix": "4 отв. M", "suffix": THREAD_TOL, "shelf": (-W - 4.0, y_m6), "right": False}),
+         {"prefix": "4 отв. M", "suffix": THREAD_TOL, "shelf": (-W - 30.0 if THREAD_ROUGH else -W - 4.0, y_m6), "right": False}),
         ("1x45 (фаска M6)", m6 - R6, BODY_H - CH6, -W, BODY_H, -W - 5.0, BODY_H, V,
          {"suffix": "×45°", "shelf": (-W - 7.5, BODY_H + 5), "right": False}),
         ("8 (резьба M6)", m6 - R6_MAJ, M6_END, -W, BODY_H, -34, BODY_H - M6_THREAD / 2, V, {"inside": True}),
+        ("10 (сверление M6)", m6 - R6, V_BOT, -W, BODY_H, -43, BODY_H - V_DEPTH / 2, V, {}),
         ("2 (паз)", -W, HY - RS, -W, HY + RS, -52, HY, V, {}),       # дальше всех: число не попадает на чужие выносные
         ("Ø5", d5 - r, BODY_H, d5 + r, BODY_H, d5, y_d5, H,
-         {"diam": True, "suffix": "H7", "under": "2 отв.", "shelf": (W + 4.0, y_d5), "right": True}),
+         {"diam": True, "under": "2 отв.", "shelf": (W + 4.0, y_d5), "right": True}),
         ("10 (глубина Ø5)", d5 + r, V_BOT, W, BODY_H, 34, BODY_H - V_DEPTH / 2, V, {}),
         # слева — уступ, справа — цепочка 20+20, чтобы выносные не пересекали размерные линии
         ("35", -ZB, 0, -W, STEP_H, -46, STEP_H / 2, V, {}),
@@ -383,7 +385,7 @@ def left_view(d2, T=None):
         ("50", ZF, 0, W, BODY_H, 77, BODY_H / 2, V, {}),
         ("32", -GT, GH, GT, GH, 0, -14, H, {}),
         ("44 (паз)", -GB, 0, GB, 0, 0, -24, H, {}),
-    ] + ([("10 (сверление M6)", m6 - R6, V_BOT, -W, BODY_H, -43, BODY_H - V_DEPTH / 2, V, {})] if M6_DRILL_DIM else [])
+    ]
 
 
 def base_top(d2):
@@ -409,8 +411,7 @@ def top_view(d2, T=None):
     return [
         ("11", X_M6[0], ROW, X_D5, ROW, (X_M6[0] + X_D5) / 2, ZB + 9, H, {}),
         ("22", X_M6[0], ROW, X_M6[1], ROW, X_D5, ZB + 18, H, {}),
-        # выборка под зажим; уступ 10 — на разрезе, второй раз его не ставим (ГОСТ 2.307)
-        ("5", 0, ZB, X0, W, X0 / 2, ZB + 9, H, {"right": False}),
+        # выборка под зажим 5 и уступ 10 — на разрезе, второй раз их не ставим (ГОСТ 2.307)
         ("12", 0, -W, 0, -ZR, -7, -(W + ZR) / 2, V, {}),
         ("20", X_D5, -ROW, L, -ZF, (X_D5 + L) / 2, -ZF - 11, H, {}),
         ("50", 0, -ZF, L, -ZF, L / 2, -ZF - 21, H, {}),
