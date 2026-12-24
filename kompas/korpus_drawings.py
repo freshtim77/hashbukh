@@ -71,7 +71,7 @@ GROUP = "Гр. 2210"
 MASS = "0,69"                  # кг, посчитано по размерам, плотность 7,85 г/см3
 PIN_ROUGH = "Ra 1,6"           # отверстия Ø5: в них забивают штифты
 BORE_ROUGH = "Ra 3,2"          # Ø20: в нём ходит зажим. 3,2 здесь и ниже — типовые, на листе их не было;
-THREAD_ROUGH = "Ra 3,2"        # резьба M8 и M6          знак не нужен — поставь ""
+THREAD_ROUGH = "Ra 3,2"        # резьба M6; у M8 знака нет, как на листе. не нужен — поставь ""
 BASE_ROUGH = "Ra 3,2"          # низ основания: на нём корпус стоит
 SPEC_ROUGH = "Ra 6,3"          # остальные поверхности, правый верхний угол с «(√)». НА ЛИСТЕ КОРПУСА ЕГО НЕТ,
                                # взято с листа зажима; не нужно — поставь SPEC_ROUGH = ""
@@ -203,26 +203,22 @@ def front_view(d2, T=None):
     O.put_axis(T, d2, -3, AY, L + 3, AY)
     O.put_axis(T, d2, XS - 3, HY, L + 3, HY)
 
-    # шероховатость: Ø20 — на его стенке, резьба — на продолжении размерной линии M8 (ГОСТ 2.309, черт. 17)
+    # шероховатость: Ø20 — на его стенке
     if BORE_ROUGH:
         O.put_rough(T, d2, 11, AY - RB, BORE_ROUGH)
-    if THREAD_ROUGH:
-        d2.ksLineSeg(L + 22, AY, L + 38, AY, 2)
-        O.put_rough(T, d2, L + 33, AY, THREAD_ROUGH)
 
     return [
-        # сверху: два ряда, нижний — мелкие, верхний — уступ
+        # сверху: нижний ряд — паз, верхний — уступ и Ø10. переход Ø5-Ø10 (2,5x45) на листе не проставлен
         ("3", XS, HY + RS, X2, HY + RS, X2 + 1, BODY_H + 10, H, {}),
-        ("7", XCB, HY + R10, L, HY + R10, (XCB + L) / 2, BODY_H + 30, H, {}),
-        ("2,5x45 (переход Ø5-Ø10)", XC5, HY + R5, XCB, HY + R10, XC5, BODY_H + 20, H, {"suffix": "×45°"}),
+        ("7", XCB, HY + R10, L, HY + R10, (XCB + L) / 2, BODY_H + 20, H, {}),
         ("10 (уступ)", 0, BASE_H, XS, BODY_H, XS / 2, BODY_H + 20, H, {}),
         # слева
         # высота паза 2 — на виде слева, как на листе: второй раз её не ставят (ГОСТ 2.307)
         ("Ø5", XS, HY - R5, XS, HY + R5, -14, HY, V, {"diam": True}),
         ("Ø20", X0, AY - RB, X0, AY + RB, -12, AY, V, {"diam": True}),
-        # справа
-        ("Ø10", L, HY - R10, L, HY + R10, L + 12, HY, V, {"diam": True}),
-        ("M8", L, AY - RM_MAJ, L, AY + RM_MAJ, L + 12, AY, V, {"prefix": "M", "suffix": THREAD_TOL}),
+        # справа: число вдоль размерной линии. надписи на полках она на листе зачеркнула вопросами
+        ("Ø10", L, HY - R10, L, HY + R10, L + 12, HY, V, {"diam": True, "fit": True}),
+        ("M8", L, AY - RM_MAJ, L, AY + RM_MAJ, L + 12, AY, V, {"prefix": "M", "suffix": THREAD_TOL, "fit": True}),
         # снизу
         ("5", 0, 0, X0, AY - RB, X0 / 2, -12, H, {}),
         ("32", X0, AY - RB, XB, AY - RB, (X0 + XB) / 2, -12, H, {}),
@@ -320,7 +316,7 @@ def rough_below(T, d2, px, py, x, y, value):
 def left_view(d2, T=None):
     """вид слева: горизонталь = z (вправо — к нам), вертикаль = y. местные разрезы у отверстий."""
     m6, d5 = -ROW, ROW
-    y_m6, y_d5 = BODY_H + 14, BODY_H + 22             # размерные линии M6 и Ø5, как на листе: Ø5 выше
+    y_m6, y_d5 = BODY_H + 13, BODY_H + 23             # размерные линии M6 и Ø5, как на листе: Ø5 выше
     # основание с пазом. между z=0 и z=22 линии на y=10 нет: там корпус заподлицо с торцом основания
     poly(d2, [(0, BASE_H), (-ZB, BASE_H), (-ZB, 0), (-GB, 0), (-GT, GH), (GT, GH), (GB, 0),
               (ZF, 0), (ZF, BASE_H), (W, BASE_H)], closed=False)
@@ -359,8 +355,16 @@ def left_view(d2, T=None):
     if PIN_ROUGH:
         d2.ksLineSeg(W + 12.0, y_d5, W + 42.0, y_d5, 2)
         O.put_rough(T, d2, W + 18.0, y_d5, PIN_ROUGH)
-    if THREAD_ROUGH:                                  # M6: знак на самой размерной линии, между отверстием и надписью
-        O.put_rough(T, d2, -W - 27.0, y_m6, THREAD_ROUGH)
+    # M6: вся надпись прямо над отверстием, как на листе: «4 отв.» слева от выносных, M6 между ними, Ra справа.
+    # шрифтом 5 она наезжает на выносные Ø5, поэтому 3,5 и своими линиями
+    d2.ksLineSeg(m6 - R6_MAJ, y_m6, m6 - 14.0, y_m6, 2)
+    d2.ksLineSeg(m6 + R6_MAJ, y_m6, m6 + (22.0 if THREAD_ROUGH else 10.0), y_m6, 2)
+    d2.ksText(m6 - 14.0, y_m6 + 0.9, 0, 3.5, 1, 0, "4 отв.")
+    d2.ksText(m6 - 2.5, y_m6 + 0.9, 0, 3.5, 1, 0, "M6" + THREAD_TOL)
+    if THREAD_ROUGH:
+        O.line_rough(d2, m6 + 7.5, y_m6, THREAD_ROUGH)
+    d2.ksText(-41.8, HY - 1.0, 90, 5.0, 0.65, 0, "2")  # высота паза: КОМПАС сам уводит число из узкого зазора
+    O.put_radius(T, d2, 0, AY, RB, -45, (40.0, AY - 40.0))      # выборка под зажим, полка справа внизу
     if BASE_ROUGH:
         rough_below(T, d2, -30.0, 0, -37.0, -13.0, BASE_ROUGH)
 
@@ -368,12 +372,12 @@ def left_view(d2, T=None):
         ("44", -W, BODY_H, W, BODY_H, 0, BODY_H + 34, H, {}),
         # глубины — размерными линиями от верхней плоскости: резьба, сверление; конус от сверла в глубину не входит
         ("4 отв. M6", m6 - R6_MAJ, BODY_H, m6 + R6_MAJ, BODY_H, m6, y_m6, H,
-         {"prefix": "4 отв. M", "suffix": THREAD_TOL, "shelf": (-W - 30.0 if THREAD_ROUGH else -W - 4.0, y_m6), "right": False}),
-        ("1x45 (фаска M6)", m6 - R6, BODY_H - CH6, -W, BODY_H, -W - 5.0, BODY_H, V,
-         {"suffix": "×45°", "shelf": (-W - 7.5, BODY_H + 5), "right": False}),
-        ("8 (резьба M6)", m6 - R6_MAJ, M6_END, -W, BODY_H, -34, BODY_H - M6_THREAD / 2, V, {"inside": True}),
-        ("10 (сверление M6)", m6 - R6, V_BOT, -W, BODY_H, -43, BODY_H - V_DEPTH / 2, V, {}),
-        ("2 (паз)", -W, HY - RS, -W, HY + RS, -52, HY, V, {}),       # дальше всех: число не попадает на чужие выносные
+         {"fit": True, "blank": True}),                               # надпись — выше, своими линиями
+        # слева по порядку листа: фаска, паз, резьба, сверление
+        ("1x45 (фаска M6)", m6 - R6, BODY_H - CH6, -W, BODY_H, -33, BODY_H, V, {"suffix": "×45°", "along": "up"}),
+        ("2 (паз)", -W, HY - RS, -W, HY + RS, -41, HY, V, {"fit": True, "blank": True}),      # число — ниже, через ksText
+        ("8 (резьба M6)", m6 - R6_MAJ, M6_END, -W, BODY_H, -52, BODY_H - M6_THREAD / 2, V, {"inside": True}),
+        ("10 (сверление M6)", m6 - R6, V_BOT, -W, BODY_H, -61, BODY_H - V_DEPTH / 2, V, {}),
         ("Ø5", d5 - r, BODY_H, d5 + r, BODY_H, d5, y_d5, H,
          {"diam": True, "under": "2 отв.", "shelf": (W + 4.0, y_d5), "right": True}),
         ("10 (глубина Ø5)", d5 + r, V_BOT, W, BODY_H, 34, BODY_H - V_DEPTH / 2, V, {}),
@@ -412,8 +416,9 @@ def top_view(d2, T=None):
     return [
         ("11", X_M6[0], ROW, X_D5, ROW, (X_M6[0] + X_D5) / 2, ZB + 9, H, {}),
         ("22", X_M6[0], ROW, X_M6[1], ROW, X_D5, ZB + 18, H, {}),
-        # выборка под зажим 5 и уступ 10 — на разрезе, второй раз их не ставим (ГОСТ 2.307)
-        ("12", 0, -W, 0, -ZR, -7, -(W + ZR) / 2, V, {}),
+        # 5 и 10 есть и на разрезе, но на листе они стоят на обоих видах. 12 с листа стёрт: край выборки задаёт R10
+        ("5", 0, ZB, X0, W, X0 / 2, ZB + 9, H, {}),
+        ("10", 0, -ZF, XS, -W, XS / 2, -ZF - 11, H, {"outside": True}),
         ("20", X_D5, -ROW, L, -ZF, (X_D5 + L) / 2, -ZF - 11, H, {}),
         ("50", 0, -ZF, L, -ZF, L / 2, -ZF - 21, H, {}),
         ("70", 0, ZB, 0, -ZF, -14, 0, V, {}),

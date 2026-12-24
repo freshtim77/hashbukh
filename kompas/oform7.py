@@ -1064,7 +1064,7 @@ def dim_layout(dim, k=1.0):
     gap = (hi - lo) * k
     num = ("%g" % round(hi - lo, 3)).replace(".", ",")
     txt = ("Ø" if opt.get("diam") else opt.get("prefix", "")) + num + opt.get("suffix", "")
-    outside = gap < ARROW_OUT and not opt.get("inside")
+    outside = opt.get("outside") or (gap < ARROW_OUT and not opt.get("inside"))
     if opt.get("shelf"):
         return txt, outside, opt["shelf"], opt.get("right", True)
     if opt.get("along") or opt.get("fit") or gap >= max(text_w(txt), text_w(opt.get("under", ""))) + 1.5:
@@ -1081,7 +1081,8 @@ def put_dims(api7, c, view, dims, warn, scale=1.0):
     опции: diam, prefix, suffix, under (строка под линией); shelf=(x, y) и right — надпись на полке;
     inside — стрелки внутрь, даже если зазор чуть меньше ARROW_OUT; fit — число между выносными, даже если тесно;
     blank — размер без числа: КОМПАС не ставит его в узкий зазор, число пишется рядом через ksText;
-    along — надпись вдоль размерной линии, сразу за наружной стрелкой (снизу или слева), как пишут на листе от руки.
+    along — надпись вдоль размерной линии, сразу за наружной стрелкой (снизу или слева), как пишут на листе от руки;
+    along="up" — то же, но сверху или справа; outside — стрелки снаружи, даже если влезают внутрь.
     число, которое не влезает между выносными, само уходит на полку — см. dim_layout."""
     sc = api7.ISymbols2DContainer(view)
     orient = {"H": getattr(c, "ksLinDHorizontal", 1), "V": getattr(c, "ksLinDVertical", 2)}
@@ -1130,7 +1131,10 @@ def put_dims(api7, c, view, dims, warn, scale=1.0):
                 except Exception:
                     warn("размер {}: число не ушло на полку, подвинь его руками ({})".format(name, _last()))
             elif opt.get("along"):
-                api7.IDimensionParams(d).TextType = 1
+                dp = api7.IDimensionParams(d)
+                dp.TextType = 1
+                if opt["along"] == "up":
+                    dp.TextBase, dp.TextPos = 1, 1
             d.Update()
         except Exception:
             warn("размер {} — {}".format(name, _last()))
