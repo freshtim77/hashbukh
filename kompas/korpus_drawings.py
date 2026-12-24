@@ -203,8 +203,8 @@ def front_view(d2, T=None):
     O.put_axis(T, d2, -3, AY, L + 3, AY)
     O.put_axis(T, d2, XS - 3, HY, L + 3, HY)
 
-    d2.ksText(L + 11.2, HY - 4.7, 90, 5.0, 1, 0, "@2~10")       # числа к размерам Ø10 и M8
-    d2.ksText(L + 11.2, AY - 3.4, 90, 5.0, 1, 0, "M8" + THREAD_TOL)
+    d2.ksText(L + 11.2, HY - 3.9, 90, 5.0, 0.82, 0, "@2~10")       # числа к размерам Ø10 и M8
+    d2.ksText(L + 11.2, AY - 2.9, 90, 5.0, 0.82, 0, "M8" + THREAD_TOL)
 
     # шероховатость: Ø20 — на его стенке
     if BORE_ROUGH:
@@ -363,15 +363,15 @@ def left_view(d2, T=None):
     # шрифтом 5 она наезжает на выносные Ø5, поэтому 3,5 и своими линиями
     d2.ksLineSeg(m6 - R6_MAJ, y_m6, m6 - 14.5, y_m6, 2)
     d2.ksLineSeg(m6 + R6_MAJ, y_m6, m6 + (24.0 if THREAD_ROUGH else 10.0), y_m6, 2)
-    d2.ksText(m6 - 14.0, y_m6 + 0.9, 0, 3.5, 1, 0, "4 отв. M6" + THREAD_TOL)
+    d2.ksText(m6 - 14.0, y_m6 + 1.4, 0, 3.5, 1, 0, "4 отв. M6" + THREAD_TOL)
     if THREAD_ROUGH:
         x = m6 + 10.0
         d2.ksText(x + 4.6, y_m6 + 1.4, 0, 3.5, 1, 0, THREAD_ROUGH)
         for a, b, e, f in ((0, 0, -1.6, 2.8), (0, 0, 3.8, 6.5), (3.8, 6.5, 15.5, 6.5)):
             d2.ksLineSeg(x + a, y_m6 + b, x + e, y_m6 + f, 2)
     d2.ksLineSeg(-33, BODY_H, -33, BODY_H + 22, 2)     # фаска M6: надпись вдоль продолжения размерной линии
-    d2.ksText(-33.8, BODY_H + 7.5, 90, 5.0, 1, 0, "1@4~45°")
-    d2.ksText(-41.8, HY - 1.0, 90, 5.0, 0.65, 0, "2")  # высота паза: КОМПАС сам уводит число из узкого зазора
+    d2.ksText(-34.5, BODY_H + 7.5, 90, 5.0, 1, 0, "1@4~45°")
+    d2.ksText(-41.9, HY - 1.5, 90, 5.0, 0.6, 0, "2")  # высота паза: КОМПАС сам уводит число из узкого зазора
     O.put_radius(T, d2, 0, AY, RB, -45, (40.0, AY - 40.0))      # выборка под зажим, полка справа внизу
     if BASE_ROUGH:
         rough_below(T, d2, -30.0, 0, -37.0, -13.0, BASE_ROUGH)
