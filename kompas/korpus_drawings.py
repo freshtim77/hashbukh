@@ -203,6 +203,9 @@ def front_view(d2, T=None):
     O.put_axis(T, d2, -3, AY, L + 3, AY)
     O.put_axis(T, d2, XS - 3, HY, L + 3, HY)
 
+    d2.ksText(L + 11.2, HY - 4.7, 90, 5.0, 1, 0, "@2~10")       # числа к размерам Ø10 и M8
+    d2.ksText(L + 11.2, AY - 3.4, 90, 5.0, 1, 0, "M8" + THREAD_TOL)
+
     # шероховатость: Ø20 — на его стенке
     if BORE_ROUGH:
         O.put_rough(T, d2, 11, AY - RB, BORE_ROUGH)
@@ -216,9 +219,10 @@ def front_view(d2, T=None):
         # высота паза 2 — на виде слева, как на листе: второй раз её не ставят (ГОСТ 2.307)
         ("Ø5", XS, HY - R5, XS, HY + R5, -14, HY, V, {"diam": True}),
         ("Ø20", X0, AY - RB, X0, AY + RB, -12, AY, V, {"diam": True}),
-        # справа: число вдоль размерной линии. надписи на полках она на листе зачеркнула вопросами
-        ("Ø10", L, HY - R10, L, HY + R10, L + 12, HY, V, {"diam": True, "fit": True}),
-        ("M8", L, AY - RM_MAJ, L, AY + RM_MAJ, L + 12, AY, V, {"prefix": "M", "suffix": THREAD_TOL, "fit": True}),
+        # справа: число вдоль размерной линии (ниже, через ksText: КОМПАС сам его из зазора уводит).
+        # надписи на полках она на листе пометила вопросами
+        ("Ø10", L, HY - R10, L, HY + R10, L + 12, HY, V, {"blank": True, "fit": True}),
+        ("M8", L, AY - RM_MAJ, L, AY + RM_MAJ, L + 12, AY, V, {"blank": True, "fit": True}),
         # снизу
         ("5", 0, 0, X0, AY - RB, X0 / 2, -12, H, {}),
         ("32", X0, AY - RB, XB, AY - RB, (X0 + XB) / 2, -12, H, {}),
@@ -357,12 +361,16 @@ def left_view(d2, T=None):
         O.put_rough(T, d2, W + 18.0, y_d5, PIN_ROUGH)
     # M6: вся надпись прямо над отверстием, как на листе: «4 отв.» слева от выносных, M6 между ними, Ra справа.
     # шрифтом 5 она наезжает на выносные Ø5, поэтому 3,5 и своими линиями
-    d2.ksLineSeg(m6 - R6_MAJ, y_m6, m6 - 14.0, y_m6, 2)
-    d2.ksLineSeg(m6 + R6_MAJ, y_m6, m6 + (22.0 if THREAD_ROUGH else 10.0), y_m6, 2)
-    d2.ksText(m6 - 14.0, y_m6 + 0.9, 0, 3.5, 1, 0, "4 отв.")
-    d2.ksText(m6 - 2.5, y_m6 + 0.9, 0, 3.5, 1, 0, "M6" + THREAD_TOL)
+    d2.ksLineSeg(m6 - R6_MAJ, y_m6, m6 - 14.5, y_m6, 2)
+    d2.ksLineSeg(m6 + R6_MAJ, y_m6, m6 + (24.0 if THREAD_ROUGH else 10.0), y_m6, 2)
+    d2.ksText(m6 - 14.0, y_m6 + 0.9, 0, 3.5, 1, 0, "4 отв. M6" + THREAD_TOL)
     if THREAD_ROUGH:
-        O.line_rough(d2, m6 + 7.5, y_m6, THREAD_ROUGH)
+        x = m6 + 10.0
+        d2.ksText(x + 4.6, y_m6 + 1.4, 0, 3.5, 1, 0, THREAD_ROUGH)
+        for a, b, e, f in ((0, 0, -1.6, 2.8), (0, 0, 3.8, 6.5), (3.8, 6.5, 15.5, 6.5)):
+            d2.ksLineSeg(x + a, y_m6 + b, x + e, y_m6 + f, 2)
+    d2.ksLineSeg(-33, BODY_H, -33, BODY_H + 22, 2)     # фаска M6: надпись вдоль продолжения размерной линии
+    d2.ksText(-33.8, BODY_H + 7.5, 90, 5.0, 1, 0, "1×45°")
     d2.ksText(-41.8, HY - 1.0, 90, 5.0, 0.65, 0, "2")  # высота паза: КОМПАС сам уводит число из узкого зазора
     O.put_radius(T, d2, 0, AY, RB, -45, (40.0, AY - 40.0))      # выборка под зажим, полка справа внизу
     if BASE_ROUGH:
@@ -374,7 +382,7 @@ def left_view(d2, T=None):
         ("4 отв. M6", m6 - R6_MAJ, BODY_H, m6 + R6_MAJ, BODY_H, m6, y_m6, H,
          {"fit": True, "blank": True}),                               # надпись — выше, своими линиями
         # слева по порядку листа: фаска, паз, резьба, сверление
-        ("1x45 (фаска M6)", m6 - R6, BODY_H - CH6, -W, BODY_H, -33, BODY_H, V, {"suffix": "×45°", "along": "up"}),
+        ("1x45 (фаска M6)", m6 - R6, BODY_H - CH6, -W, BODY_H, -33, BODY_H, V, {"fit": True, "blank": True}),
         ("2 (паз)", -W, HY - RS, -W, HY + RS, -41, HY, V, {"fit": True, "blank": True}),      # число — ниже, через ksText
         ("8 (резьба M6)", m6 - R6_MAJ, M6_END, -W, BODY_H, -52, BODY_H - M6_THREAD / 2, V, {"inside": True}),
         ("10 (сверление M6)", m6 - R6, V_BOT, -W, BODY_H, -61, BODY_H - V_DEPTH / 2, V, {}),
