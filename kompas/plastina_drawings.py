@@ -148,8 +148,8 @@ def section_view(d2, T=None):
          {"diam": True, "under": "2 отв.", "shelf": (sh5, dn), "right": False}),
         ("Ø6,6", X_M6[1] - RCL, 0, X_M6[1] + RCL, 0, X_M6[1], dn, K.H,
          {"diam": True, "under": "4 отв.", "shelf": (X_M6[1] + RCL + 3, dn), "right": True}),
-        ("6", X_M6[1] + RCB, T_ - HCB, L, T_, L + 12, T_ - HCB / 2, K.V, {}),
-        ("10", L, 0, L, T_, L + 16, T_ / 2, K.V, {}),
+        ("6", X_M6[1] + RCB, T_ - HCB, L, T_, L + 9.5, T_ - HCB / 2, K.V, {}),
+        ("10", L, 0, L, T_, L + 14.5, T_ / 2, K.V, {}),
     ]
 
 
