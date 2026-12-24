@@ -7,7 +7,7 @@
 
 раскладка: слева сверху фронтальный разрез, под ним вид сверху, справа вид слева, разрезы А-А и Б-Б.
 пластина — отдельная деталь: сидит на корпусе на 4 винтах М6 и 2 штифтах Ø5 (видно на А-А и сверху).
-у левого края в неё запрессованы 2 кондукторные втулки (торчат вниз), отверстия Ø3 рядом пустые.
+у левого края в неё запрессованы 4 кондукторные втулки: 2 большие (торчат вниз) и 2 мелкие между ними.
 
 позиции — как в спецификации (ГОСТ 2.106: детали по обозначению, стандартные изделия по алфавиту):
   1 Корпус            04.054.001
@@ -43,9 +43,9 @@ MARKING = S.ASM_MARKING + " СБ"    # само обозначение — в sb
 ISO_TYPE = "Модель сборочной единицы"
 ISO_MARKING = S.ASM_MARKING + " МСЕ"
 POS_KORPUS, POS_VINT, POS_ZAZHIM, POS_PLASTINA = 1, 2, 3, 4
-POS_SCREW, POS_SLEEVE, POS_PIN = 5, 6, 7
+POS_SCREW, POS_SMALL, POS_SLEEVE, POS_PIN = 5, 6, 7, 8
 SCALE_TXT = "1:1"
-MASS = "1,04"      # кг: корпус 0,681 + пластина 0,137 + зажим 0,107 + винт 0,081 + крепёж 0,023 + втулки 0,006 (по размерам)
+MASS = "1,04"      # кг: корпус 0,681 + пластина 0,135 + зажим 0,107 + винт 0,081 + крепёж 0,023 + втулки 0,008 (по размерам)
 TT = ["* Размеры для справок."]    # габаритные размеры на СБ — справочные, помечены звёздочкой
 
 # ---- положение деталей (как в sborka.py) ----
@@ -242,9 +242,10 @@ def top_view(d2, T=None):
     K.base_top(d2)                                  # основание
     d2.ksLineSeg(0, -K.W, PD.RP, -K.W, 1)           # кромка корпуса, видна под скруглением пластины
     PD.outline_top(d2)
-    PD.left_holes_top(d2, T)                        # Ø7 здесь — наружный край втулки
+    PD.left_holes_top(d2, T)                        # Ø7 и Ø5 здесь — наружный край втулок
     for vy in (ROW, -ROW):
         d2.ksCircle(X_EX, vy, N.B_IN / 2, 1)        # отверстие втулки
+        d2.ksCircle(X_EX, math.copysign(Z_SMALL, vy), N.M_IN / 2, 1)
         for x in X_M6:
             d2.ksCircle(x, vy, PD.RCB, 1)
             screw_top(d2, x, vy)
@@ -266,7 +267,7 @@ def top_view(d2, T=None):
     knurl(d2, vx(78), vx(68), -12, 12)
     O.put_axis_gaps(T, d2, 0, [vx(80) - 3, 15, 31, 53])      # разрыв под буквой «Б»
     # линии разрезов: А-А — по всему ряду (штрихи снаружи детали),
-    # Б-Б — местный: правый штрих внутри пластины, сразу за отверстием Ø3
+    # Б-Б — местный: правый штрих внутри пластины, сразу за мелкой втулкой
     O.put_cut(T, d2, (-45.0, -ROW), (62.0, -ROW), "А")
     O.put_cut(T, d2, (-45.0, Z_SMALL), (19.0, Z_SMALL), "Б")
     return []
@@ -310,10 +311,9 @@ def pin(d2, c):
     d2.ksLineSeg(c - r, K.V_BOT, c + r, K.V_BOT, 1)
 
 
-def sleeve_regions():
-    """две стенки втулки в разрезе."""
-    r, ro = N.B_IN / 2, R_SL
-    return [[(X_EX + s * ro, SL_Y), (X_EX + s * r, SL_Y), (X_EX + s * r, TOP), (X_EX + s * ro, TOP)] for s in (-1, 1)]
+def sleeve_regions(r=N.B_IN / 2, ro=R_SL, y0=SL_Y):
+    """две стенки втулки в разрезе: r — отверстие, ro — наружный радиус, y0 — низ."""
+    return [[(X_EX + s * ro, y0), (X_EX + s * r, y0), (X_EX + s * r, TOP), (X_EX + s * ro, TOP)] for s in (-1, 1)]
 
 
 def section_aa(d2, T=None):
@@ -350,7 +350,7 @@ def section_aa(d2, T=None):
 
 
 def section_bb(d2, T=None):
-    """разрез Б-Б: плоскость z = -6,5 через отверстие Ø3 у края пластины, местный (с обрывом)."""
+    """разрез Б-Б: плоскость z = -6,5 через мелкую втулку у края пластины, местный (с обрывом)."""
     # обрыв на y=47, чуть выше крюка зажима: ниже он закрыл бы и втулку, и корпус
     low = AY + 27.0
     xb, xe = X_EX - R_SL, X_EX + R_SL               # дальняя втулка видна за плоскостью разреза
@@ -359,23 +359,28 @@ def section_bb(d2, T=None):
     x1 = K.crossings(wb, PY)[-1]                    # здесь она пересекает стык пластины с корпусом
     w1 = [p for p in wb if p[1] < PY] + [(x1, PY)]
     w2 = [(x1, PY)] + [p for p in wb if p[1] > PY]
-    xl, xr = X_EX - PD.R3, X_EX + PD.R3
+    xl, xr = X_EX - PD.RSM, X_EX + PD.RSM
+    sleeve = sleeve_regions(N.M_IN / 2, PD.RSM, N.SMALL_Y)
     c0 = [(0, PY), (xl, PY), (xl, TOP), (0, TOP)]
     c1 = [(xr, TOP), (xr, PY)] + w2
     body = [(10, PY)] + w1
     hatch(d2, [c0, c1], angle=135, step=2.0)
     hatch(d2, [body], angle=45, step=2.0)
-    poly(d2, c0, 1)
+    hatch(d2, sleeve, angle=45, step=1.0)           # как у большой втулки на А–А
+    for r in [c0] + sleeve:
+        poly(d2, r, 1)
     poly(d2, [(w2[-1][0], TOP), (xr, TOP), (xr, PY), (w2[0][0], PY)], 1, closed=False)      # и стык с корпусом
     d2.ksLineSeg(10, PY, 10, wb[0][1], 1)
     for q in (w0[0], w0[-1]):
         d2.ksLineSeg(q[0], PY, q[0], q[1], 1)
-    for y in (PY, TOP):
-        d2.ksLineSeg(xl, y, xr, y, 1)               # кромки Ø3 на дальней стенке
+    d2.ksLineSeg(xl, PY, xr, PY, 1)                 # кромки на дальней стенке: отверстие пластины и втулка
+    for y in (N.SMALL_Y, TOP):
+        d2.ksLineSeg(X_EX - N.M_IN / 2, y, X_EX + N.M_IN / 2, y, 1)
     for w in (w0, wb):
         poly(d2, w, 2, closed=False)
     O.put_axis(T, d2, X_EX, 47, X_EX, 63)
-    d2.ksText(0, 70, 0, MARK_H, 1, 0, "Б–Б")
+    d2.ksText(0, 90, 0, MARK_H, 1, 0, "Б–Б")
+    O.put_position(T, d2, X_EX + 1.9, 56.0, 14, 78, POS_SMALL)
     return []
 
 

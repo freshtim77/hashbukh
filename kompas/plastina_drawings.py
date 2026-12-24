@@ -3,8 +3,8 @@
 Пластина — чертежи в КОМПАС-3D v24.
 
 создаёт рядом со скриптом:
-  1) "<обозначение> Пластина.cdw"               — А4, М 2:1: разрез А–А по ряду отверстий, вид сверху,
-                                                   размеры, шероховатость, технические требования, штамп
+  1) "<обозначение> Пластина.cdw"               — А4, М 2:1: разрез А–А по ряду отверстий, местный разрез
+                                                   Б–Б по мелкому отверстию, вид сверху, размеры, шероховатость, технические требования, штамп
   2) "<обозначение> Пластина - аксонометрия.cdw" — изометрия из модели с осями x, y, z
 
 для аксонометрии нужна модель (её делает plastina.py).
@@ -32,21 +32,22 @@ ROW, X_M6, X_D5 = K.ROW, K.X_M6, K.X_D5
 RCB, HCB, RCL = P.CB_D / 2, P.CB_H, P.CL_D / 2          # под винты: цековка Ø11 глубиной 6, дальше Ø6,6
 R5, RPC, HPC = K.R5, P.PIN_CB_D / 2, P.PIN_CB_H         # под штифты: Ø5, цековка Ø9 глубиной 3
 X_EX, RB = P.X_EXTRA, P.D_BUSH / 2                      # Ø7H7 под втулки
-Z_SMALL, R3 = P.SMALL_Z, P.D_SMALL / 2                  # Ø3
+Z_SMALL, RSM = P.SMALL_Z, P.D_SMALL / 2                 # Ø5H7 под мелкие втулки
 
 # ================= штамп =================
 NAME, MARKING, MATERIAL = P.NAME, P.MARKING, P.MATERIAL
 SCALE_TXT = "2:1"
 MASS = "0,14"                  # кг, посчитано по размерам, плотность 7,85 г/см3
-FIT_ROUGH = "Ra 1,6"           # Ø7H7 и Ø5H7: туда запрессованы втулки и штифты; убрать знаки — FIT_ROUGH = ""
+FIT_ROUGH = "Ra 1,6"           # Ø7H7 и оба Ø5H7: туда запрессованы втулки и штифты; убрать знаки — FIT_ROUGH = ""
 SPEC_ROUGH = "Ra 6,3"          # остальные поверхности, как на корпусе; не нужно — поставь SPEC_ROUGH = ""
 TT = ["Общие допуски по ГОСТ 30893.1: H14, h14, ±IT14/2.",
-      "Отверстия Ø5H7 обработать совместно с корпусом {}.".format(K.MARKING)]
+      "Отверстия Ø5H7 под штифты обработать совместно с корпусом {}.".format(K.MARKING)]
 
 # ================= компоновка (мм листа, А4 вертикальный) =================
 SCALE = 2.0
 SX, SY = 68.0, 233.0           # разрез А–А: x=0, низ пластины
-TX, TY = 68.0, 152.0           # вид сверху: x=0, ось (z=0)
+BX, BY = 30.0, 225.0           # местный разрез Б–Б: x=0, низ пластины
+TX, TY = 68.0, 149.0           # вид сверху: x=0, ось (z=0)
 ISO_X, ISO_Y = 75.0, 165.0     # изометрия: начало координат модели
 ISO_AXES = (52.0, 100.0, 45.0) # длины осей на изометрии
 
@@ -95,13 +96,13 @@ def outline_top(d2):
 
 
 def left_holes_top(d2, T=None):
-    """отверстия у левого края сверху: Ø7 под втулки и Ø3. в сборке на них же садятся втулки."""
+    """отверстия под втулки у левого края сверху: Ø7 и Ø5. в сборке эти же круги — наружный край втулок."""
     for vy in (ROW, -ROW):
         d2.ksCircle(X_EX, vy, RB, 1)
-        O.put_centre(T, d2, X_EX, vy, 5.0)
+        O.put_centre(T, d2, X_EX, vy, 4.7)
     for vy in (Z_SMALL, -Z_SMALL):
-        d2.ksCircle(X_EX, vy, R3, 1)
-        O.put_centre(T, d2, X_EX, vy, 3.0)
+        d2.ksCircle(X_EX, vy, RSM, 1)
+        O.put_centre(T, d2, X_EX, vy, 3.3)
 
 
 # ---------------------------------------------------------------------------
@@ -143,6 +144,27 @@ def section_view(d2, T=None):
     ]
 
 
+def local_view(d2, T=None):
+    """местный разрез Б–Б по мелкому отверстию (z=−6,5): кусок пластины у левого торца, справа обрыв."""
+    wave = K.break_line([(12.5, 0), (12.5, T_)])
+    xl, xr = X_EX - RSM, X_EX + RSM
+    left = [(0, 0), (xl, 0), (xl, T_), (0, T_)]
+    K.hatch(d2, [left, [(xr, T_), (xr, 0)] + wave], step=1.5)       # та же деталь — штриховка как на А–А
+    K.poly(d2, left, 1)
+    K.poly(d2, [(wave[-1][0], T_), (xr, T_), (xr, 0), (wave[0][0], 0)], 1, closed=False)
+    K.poly(d2, wave, 2, closed=False)
+    for y in (0, T_):
+        d2.ksLineSeg(xl, y, xr, y, 1)
+    O.put_axis(T, d2, X_EX, -2, X_EX, T_ + 2)
+    d2.ksText(X_EX - 3.0, T_ + 3.0, 0, O.H_POS, 1, 0, "Б–Б")
+    dn, sh = -9.5, xr + 3
+    if FIT_ROUGH:                                    # знак — на продолжении полки, как у Ø7H7
+        d2.ksLineSeg(sh + 8.0, dn, sh + 21.5, dn, 2)
+        O.put_rough(T, d2, sh + 9.5, dn, FIT_ROUGH)
+    return [("Ø5 под втулки", xl, 0, xr, 0, X_EX, dn, K.H,
+             {"diam": True, "suffix": "H7", "under": "2 отв.", "shelf": (sh, dn), "right": True})]
+
+
 def top_view(d2, T=None):
     """вид сверху: x вправо, вверх на листе — назад (−z)."""
     outline_top(d2)
@@ -154,19 +176,11 @@ def top_view(d2, T=None):
             O.put_centre(T, d2, x, vy, rc + 1.0 if rc != RPC else rc + 0.8)
     O.put_axis(T, d2, -2, 0, L + 2, 0)
 
-    def d3_note():
-        args = (T, d2, X_EX, -Z_SMALL, 12.0, -3.5, "Ø{}".format(num(P.D_SMALL)), "2 отв.")
-        try:
-            O.put_leader(*args, arrow=False)
-        except TypeError:                            # рядом лежит старый oform7.py — он умеет только со стрелкой
-            O.put_leader(*args)
-            print("  (oform7.py старый: выноска Ø3 вышла со стрелкой, возьми свежий файл из архива)")
-
     # надписи — по одной: если какая-то не вышла, размеры вида всё равно встанут
     for what, put in (
-            ("Ø3", d3_note),
             ("R5", lambda: O.put_radius(T, d2, RP, W - RP, RP, 135, (-3.0, 23.5), under="2 места", right=False)),
-            ("линия разреза А–А", lambda: O.put_cut(T, d2, (-12.5, -ROW), (64.0, -ROW), "А"))):
+            ("линия разреза А–А", lambda: O.put_cut(T, d2, (-12.5, -ROW), (64.0, -ROW), "А")),
+            ("линия разреза Б–Б", lambda: O.put_cut(T, d2, (-12.5, Z_SMALL), (17.5, Z_SMALL), "Б"))):
         try:
             put()
         except Exception:
@@ -193,7 +207,8 @@ def make_drawing(kompas, app, api7, c):
     print("1) чертёж...")
     doc, doc2d7 = K.new_drawing(app, api7, c)
     d2 = kompas.ActiveDocument2D()
-    for number, (x, y, name, func) in enumerate(((SX, SY, "А-А", section_view), (TX, TY, "Вид сверху", top_view)), 1):
+    views = (SX, SY, "А-А", section_view), (BX, BY, "Б-Б", local_view), (TX, TY, "Вид сверху", top_view)
+    for number, (x, y, name, func) in enumerate(views, 1):
         try:
             K.make_view(kompas, c, d2, x, y, name, number, scale=SCALE)
             dims = func(d2, K.make_tools(kompas, api7, c, d2, doc2d7, scale=SCALE))

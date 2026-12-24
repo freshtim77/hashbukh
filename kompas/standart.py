@@ -3,8 +3,9 @@
 Стандартные изделия кондуктора (крепёж пластины и кондукторные втулки) — 3D-модели в КОМПАС-3D v24.
 
 запуск:  python standart.py
-сохраняет рядом со скриптом три модели:
+сохраняет рядом со скриптом четыре модели:
   "Винт М6х10 ГОСТ 1491-80.m3d"      — 4 шт. в сборке, тянут пластину к корпусу
+  "Втулка П 2,5х9 ГОСТ 26238-93.m3d" — 2 шт., запрессованы в отверстия Ø5H7 у края пластины
   "Втулка П 4х16 ГОСТ 26238-93.m3d"  — 2 шт., запрессованы в отверстия Ø7H7 пластины, направляют сверло
   "Штифт 5х18 ГОСТ 3128-70.m3d"      — 2 шт., держат пластину от сдвига
 
@@ -37,26 +38,30 @@ S_SUNK = 1.0          # верх штифта ниже верха пластин
 S_A = 0.63            # высота сферического торца (сверху)
 S_C = 0.8             # заходная фаска 15° (снизу)
 
-# ================= втулка постоянная без буртика (П), размеры по ГОСТ 30086-93, табл. 1 (мм) =================
+# ================= втулки постоянные без буртика (П), размеры по ГОСТ 30086-93, табл. 1 (мм) =================
 B_IN = 4.0            # отверстие, F7
 B_D = P.D_BUSH        # наружный Ø7 n6, сидит в отверстии пластины Ø7H7
 B_L = 16.0            # длины для Ø7 в стандарте: 8, 12, 16. верх заподлицо с пластиной, вниз торчит на 6 мм.
                       # на фотке видно миллиметров 8 — померь втулку: если длина не 16, поменяй и здесь, и в SLEEVE
-B_C, B_A = 1.0, 15.0  # заходная фаска снизу: 1 мм под 15°
+M_IN = 2.5            # мелкая втулка: отверстие F7 (на пластине рядом выбито Ø2,5)
+M_D = P.D_SMALL       # наружный Ø5 n6, сидит в отверстии пластины Ø5H7
+M_L = 9.0             # длины для Ø5 в стандарте: 6, 9, 12. снизу на фотках её не видно — взята та, что не торчит
+B_C, B_A = 1.0, 15.0  # у обеих: заходная фаска снизу: 1 мм под 15°
 B_CIN, B_AIN = 1.0, 30.0    # фаска под сверло сверху: 1 мм под 30°
 # =================================================================
 
 SEAT_Y = K.BODY_H + P.PLATE_T - P.CB_H      # дно цековки в сборке — сюда садится головка винта
 PIN_Y = K.BODY_H + P.PLATE_T - S_SUNK - S_L # низ штифта в сборке
-SLEEVE_Y = K.BODY_H + P.PLATE_T - B_L       # низ втулки в сборке: верх заподлицо с пластиной
+SLEEVE_Y = K.BODY_H + P.PLATE_T - B_L       # низ втулки Ø7 в сборке: верх заподлицо с пластиной
+SMALL_Y = K.BODY_H + P.PLATE_T - M_L        # то же у мелкой
 ROWS_Z = (K.HOLE_ROW_Z, -K.HOLE_ROW_Z)
 
 
 class Item(object):
-    """стандартное изделие: название для спецификации, файл модели, места в сборке, материал."""
+    """стандартное изделие: название для спецификации, файл модели, места в сборке, материал, контур и отверстие."""
 
-    def __init__(self, name, places, material, profile):
-        self.name, self.places, self.material, self.profile = name, places, material, profile
+    def __init__(self, name, places, material, profile, hole=None):
+        self.name, self.places, self.material, self.profile, self.hole = name, places, material, profile, hole
         self.path = os.path.join(HERE, name + ".m3d")
         self.count = len(places)
 
@@ -80,16 +85,16 @@ def pin_profile():
             (r / 2, S_L - S_A + dome(r, S_A, r / 2), "дуга"), (0, S_L)]
 
 
-def sleeve_profile():
+def sleeve_profile(d, length):
     """втулка снаружи; отверстие в ней вырезается отдельно (sleeve_hole)."""
-    ro, c = B_D / 2, B_C * math.tan(math.radians(B_A))
-    return [(0, 0), (ro - c, 0), (ro, B_C), (ro, B_L), (0, B_L)]
+    ro, c = d / 2, B_C * math.tan(math.radians(B_A))
+    return [(0, 0), (ro - c, 0), (ro, B_C), (ro, length), (0, length)]
 
 
-def sleeve_hole():
+def sleeve_hole(d, length):
     """отверстие с фаской сверху, контур на 1 мм длиннее втулки с обеих сторон."""
-    r, c = B_IN / 2, (B_CIN + 1) * math.tan(math.radians(B_AIN))
-    return [(0, -1), (r, -1), (r, B_L - B_CIN), (r + c, B_L + 1), (0, B_L + 1)]
+    r, c = d / 2, (B_CIN + 1) * math.tan(math.radians(B_AIN))
+    return [(0, -1), (r, -1), (r, length - B_CIN), (r + c, length + 1), (0, length + 1)]
 
 
 SCREW = Item("Винт М6х10 ГОСТ 1491-80",       # «х» — буквой: знак × шрифт КОМПАСа в таблице может не показать
@@ -97,8 +102,12 @@ SCREW = Item("Винт М6х10 ГОСТ 1491-80",       # «х» — букво�
 PIN = Item("Штифт 5х18 ГОСТ 3128-70",
            [(K.X_D5, PIN_Y, z) for z in ROWS_Z], "Сталь 45 ГОСТ 1050-2013", pin_profile())
 SLEEVE = Item("Втулка П 4х16 ГОСТ 26238-93",  # так постоянная втулка без буртика обозначается по этому стандарту
-              [(P.X_EXTRA, SLEEVE_Y, z) for z in ROWS_Z], "Сталь 9ХС ГОСТ 5950-2000", sleeve_profile())
-ITEMS = (SCREW, SLEEVE, PIN)                  # порядок — как в спецификации (по алфавиту)
+              [(P.X_EXTRA, SLEEVE_Y, z) for z in ROWS_Z], "Сталь 9ХС ГОСТ 5950-2000",
+              sleeve_profile(B_D, B_L), sleeve_hole(B_IN, B_L))
+SMALL = Item("Втулка П 2,5х9 ГОСТ 26238-93",
+             [(P.X_EXTRA, SMALL_Y, z) for z in (P.SMALL_Z, -P.SMALL_Z)], "Сталь 9ХС ГОСТ 5950-2000",
+             sleeve_profile(M_D, M_L), sleeve_hole(M_IN, M_L))
+ITEMS = (SCREW, SMALL, SLEEVE, PIN)           # порядок — как в спецификации: по алфавиту, втулки по возрастанию размера
 
 warn, problems = K.warn, K.problems
 
@@ -161,8 +170,8 @@ def build(kompas, c3, item):
     if item is SCREW:
         slot(part, c3)
         thread(part, c3)
-    if item is SLEEVE:
-        revolved(part, c3, sleeve_hole(), cut=True)
+    if item.hole:
+        revolved(part, c3, item.hole, cut=True)
     part.name = item.name                     # обозначения у стандартных изделий нет — всё в наименовании
     try:
         part.SetMaterial(item.material, K.DENSITY)
