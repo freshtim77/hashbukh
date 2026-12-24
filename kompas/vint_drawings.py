@@ -285,7 +285,7 @@ def dim_list():
 
 def signs(d2, T=None):
     """выноска рифления и шероховатость резьбы — инструментами из меню «Обозначения»."""
-    O.put_half_diam(T, d2, L - 1.5, -R_R, 2.0, 2 * R_R)       # Ø22 выточки: видна только в разрезе — размер с обрывом
+    O.put_half_diam(T, d2, L - 1.5, -R_R, 2.0, 2 * R_R, small=True)       # Ø22 выточки: видна только в разрезе — размер с обрывом
     O.put_leader(T, d2, 67.5, R_H, 58.0, 26.5, KNURL_1, KNURL_2, right=False)
     if THREAD_ROUGH:
         O.put_rough(T, d2, 10.0, R_S, THREAD_ROUGH)
