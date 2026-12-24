@@ -46,7 +46,8 @@ XM = 46.0                      # начало M8 (50 - 4)
 # и 0,5 у M6, но ГОСТ 2.311 требует на листе не меньше 0,8 (и не больше шага), иначе линии сливаются
 RM, RM_MAJ = 3.2, 4.0          # M8
 R6, R6_MAJ = 2.2, 3.0          # M6
-THREAD_TOL = "-6H"             # поле допуска резьбы в отверстиях (средний класс, ГОСТ 16093)
+THREAD_TOL = ""                # поле допуска резьбы в отверстиях: на листе просто M6 и M8; нужно — поставь "-6H"
+M6_DRILL_DIM = False           # глубина сверления под M6 (10): на листе её нет; нужна — поставь True
 HY = 40.0                      # ось отверстия Ø5
 R5, R10 = 2.5, 5.0             # Ø5 насквозь, Ø10 справа
 RS, X2 = 1.0, 13.0             # сквозной поперёк паз 2x3: полуширина и дно (10 + 3)
@@ -204,8 +205,8 @@ def front_view(d2, T=None):
     if BORE_ROUGH:
         O.put_rough(T, d2, 11, AY - RB, BORE_ROUGH)
     if THREAD_ROUGH:
-        d2.ksLineSeg(L + 34, AY, L + 48, AY, 2)
-        O.put_rough(T, d2, L + 43, AY, THREAD_ROUGH)
+        d2.ksLineSeg(L + 22, AY, L + 38, AY, 2)
+        O.put_rough(T, d2, L + 33, AY, THREAD_ROUGH)
 
     return [
         # сверху: два ряда, нижний — мелкие, верхний — уступ
@@ -214,8 +215,7 @@ def front_view(d2, T=None):
         ("2,5x45 (переход Ø5-Ø10)", XC5, HY + R5, XCB, HY + R10, XC5, BODY_H + 20, H, {"suffix": "×45°"}),
         ("10 (уступ)", 0, BASE_H, XS, BODY_H, XS / 2, BODY_H + 20, H, {}),
         # слева
-        # паз 2x3 — оба размера здесь, где он виден целиком (ГОСТ 2.307, 5.32); Ø5 — внутри отверстия, на полке
-        ("2", XS, HY - RS, XS, HY + RS, -12, HY, V, {}),
+        # высота паза 2 — на виде слева, как на листе: второй раз её не ставят (ГОСТ 2.307); Ø5 — внутри отверстия, на полке
         ("Ø5", 21, HY - R5, 21, HY + R5, 21, HY, V, {"diam": True, "shelf": (30.0, BODY_H + 6), "right": True}),
         ("Ø20", X0, AY - RB, X0, AY + RB, -12, AY, V, {"diam": True}),
         # справа
@@ -296,24 +296,28 @@ def m6_lines(d2, c):
 
 
 def rough_below(T, d2, px, py, x, y, value):
-    """шероховатость поверхности, которая смотрит вниз: стрелка в (px, py), знак на полке от (x, y) (ГОСТ 2.309, черт. 19)."""
+    """шероховатость поверхности, которая смотрит вниз: стрелка в (px, py), знак на полке от (x, y) влево
+    (ГОСТ 2.309, черт. 19)."""
     def manual():
         a = math.atan2(y - py, x - px)
         for da in (0.2, -0.2):                        # стрелка
             d2.ksLineSeg(px, py, px + 4 * math.cos(a + da), py + 4 * math.sin(a + da), 2)
         d2.ksLineSeg(px, py, x, y, 2)
-        d2.ksLineSeg(x, y, x + 20.0, y, 2)
-        O.line_rough(d2, x + 3.0, y, value)
+        d2.ksLineSeg(x, y, x - 24.0, y, 2)
+        O.line_rough(d2, x - 21.0, y, value)
     if T is None:
         manual()
     else:
-        T.rough(x, y, value, leader_to=(px, py), manual_args=manual)
+        try:
+            T.rough(x, y, value, leader_to=(px, py), manual_args=manual, shelf_right=False)
+        except TypeError:                             # рядом лежит старый oform7.py: полку влево он не умеет
+            manual()
 
 
 def left_view(d2, T=None):
     """вид слева: горизонталь = z (вправо — к нам), вертикаль = y. местные разрезы у отверстий."""
     m6, d5 = -ROW, ROW
-    m6_shelf = -W - (33.0 if THREAD_ROUGH else 4.0)   # начало полки M6-6H: правее неё встаёт знак шероховатости
+    y_m6, y_d5 = BODY_H + 14, BODY_H + 22             # размерные линии M6 и Ø5H7, как на листе: Ø5H7 выше
     # основание с пазом. между z=0 и z=22 линии на y=10 нет: там корпус заподлицо с торцом основания
     poly(d2, [(0, BASE_H), (-ZB, BASE_H), (-ZB, 0), (-GB, 0), (-GT, GH), (GT, GH), (GB, 0),
               (ZF, 0), (ZF, BASE_H), (W, BASE_H)], closed=False)
@@ -350,25 +354,25 @@ def left_view(d2, T=None):
 
     # шероховатость отверстия под штифт — на продолжении размерной линии Ø5H7: на стенке знаку нет места (ГОСТ 2.309, 2.1)
     if PIN_ROUGH:
-        d2.ksLineSeg(W + 18.0, BODY_H + 14, W + 31.0, BODY_H + 14, 2)
-        O.put_rough(T, d2, W + 26.5, BODY_H + 14, PIN_ROUGH)
-    if THREAD_ROUGH:                                  # M6: знак между отверстием и надписью M6-6H
-        O.put_rough(T, d2, m6_shelf + 4.5, BODY_H + 14, THREAD_ROUGH)
+        d2.ksLineSeg(W + 18.0, y_d5, W + 31.0, y_d5, 2)
+        O.put_rough(T, d2, W + 26.5, y_d5, PIN_ROUGH)
+    if THREAD_ROUGH:                                  # M6: на продолжении размерной линии, за надписью «4 отв. M6»
+        d2.ksLineSeg(-W - 18.0, y_m6, -W - 59.0, y_m6, 2)
+        O.put_rough(T, d2, -W - 54.0, y_m6, THREAD_ROUGH)
     if BASE_ROUGH:
-        rough_below(T, d2, 28.5, 0, 31.5, -20, BASE_ROUGH)
-
-    # фаска на листе 1 мм — на полке, выноской от её кромки (ГОСТ 2.307, 5.44)
-    O.put_leader(T, d2, m6 + R6 + CH6, BODY_H, -8.5, BODY_H + 4.5, "{:g}×45°".format(CH6))
+        rough_below(T, d2, -30.0, 0, -37.0, -13.0, BASE_ROUGH)
 
     return [
-        ("44", -W, BODY_H, W, BODY_H, 0, BODY_H + 26, H, {}),
+        ("44", -W, BODY_H, W, BODY_H, 0, BODY_H + 34, H, {}),
         # глубины — размерными линиями от верхней плоскости: резьба, сверление; конус от сверла в глубину не входит
-        ("M6", m6 - R6_MAJ, BODY_H, m6 + R6_MAJ, BODY_H, m6, BODY_H + 14, H,
-         {"prefix": "M", "suffix": THREAD_TOL, "under": "4 отв.", "shelf": (m6_shelf, BODY_H + 14), "right": False}),
-        ("8 (резьба M6)", m6 - R6_MAJ, M6_END, -W, BODY_H, -32, BODY_H - M6_THREAD / 2, V, {"inside": True}),
-        ("10 (сверление M6)", m6 - R6, V_BOT, -W, BODY_H, -41, BODY_H - V_DEPTH / 2, V, {}),
-        ("Ø5", d5 - r, BODY_H, d5 + r, BODY_H, d5, BODY_H + 14, H,
-         {"diam": True, "suffix": "H7", "under": "2 отв.", "shelf": (W + 4.0, BODY_H + 14), "right": True}),
+        ("4 отв. M6", m6 - R6_MAJ, BODY_H, m6 + R6_MAJ, BODY_H, m6, y_m6, H,
+         {"prefix": "4 отв. M", "suffix": THREAD_TOL, "shelf": (-W - 4.0, y_m6), "right": False}),
+        ("1x45 (фаска M6)", m6 - R6, BODY_H - CH6, -W, BODY_H, -W - 5.0, BODY_H, V,
+         {"suffix": "×45°", "shelf": (-W - 7.5, BODY_H + 5), "right": False}),
+        ("8 (резьба M6)", m6 - R6_MAJ, M6_END, -W, BODY_H, -34, BODY_H - M6_THREAD / 2, V, {"inside": True}),
+        ("2 (паз)", -W, HY - RS, -W, HY + RS, -52, HY, V, {}),       # дальше всех: число не попадает на чужие выносные
+        ("Ø5", d5 - r, BODY_H, d5 + r, BODY_H, d5, y_d5, H,
+         {"diam": True, "suffix": "H7", "under": "2 отв.", "shelf": (W + 4.0, y_d5), "right": True}),
         ("10 (глубина Ø5)", d5 + r, V_BOT, W, BODY_H, 34, BODY_H - V_DEPTH / 2, V, {}),
         # слева — уступ, справа — цепочка 20+20, чтобы выносные не пересекали размерные линии
         ("35", -ZB, 0, -W, STEP_H, -46, STEP_H / 2, V, {}),
@@ -379,7 +383,7 @@ def left_view(d2, T=None):
         ("50", ZF, 0, W, BODY_H, 77, BODY_H / 2, V, {}),
         ("32", -GT, GH, GT, GH, 0, -14, H, {}),
         ("44 (паз)", -GB, 0, GB, 0, 0, -24, H, {}),
-    ]
+    ] + ([("10 (сверление M6)", m6 - R6, V_BOT, -W, BODY_H, -43, BODY_H - V_DEPTH / 2, V, {})] if M6_DRILL_DIM else [])
 
 
 def base_top(d2):

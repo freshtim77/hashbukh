@@ -419,12 +419,13 @@ class Tools(object):
                 continue
         return False
 
-    def _rough_check(self, r, x, y, target):
+    def _rough_check(self, r, x, y, target, right=True):
         rect = self._view_rect(r)
-        if not (self._inside(rect, target[0], target[1], 1.5) and self._inside(rect, x, y, 2.0)):
+        wrong = rect[2] < x + 8.0 if right else rect[0] > x - 8.0        # полка ушла не в ту сторону
+        if wrong or not (self._inside(rect, target[0], target[1], 1.5) and self._inside(rect, x, y, 2.0)):
             raise RuntimeError("знак встал не туда: габарит {:.1f},{:.1f}..{:.1f},{:.1f}".format(*rect))
 
-    def _rough_leader(self, x, y, value, target, sign_type):
+    def _rough_leader(self, x, y, value, target, sign_type, right=True):
         """знак шероховатости на полке собственной линии-выноски — ОДИН объект «Шероховатость».
         проверено на КОМПАС 23 (diag_rough.py, опыт 12): порядок важен —
         1) ShelfDirection = 1 (полка вправо; 2 — вверх, -1 — влево), 2) BranchX0/Y0 = точка на поверхности
@@ -433,12 +434,12 @@ class Tools(object):
         r = None
         try:
             r, rp = self._new_rough(value, sign_type)
-            rp.ShelfDirection = 1
+            rp.ShelfDirection = 1 if right else -1
             r.BranchX0, r.BranchY0 = target
             rp.LeaderLength = math.hypot(x - target[0], y - target[1])
             rp.LeaderAngle = math.degrees(math.atan2(y - target[1], x - target[0])) % 360.0
             r.Update()
-            self._rough_check(r, x, y, target)
+            self._rough_check(r, x, y, target, right)
             return True
         except Exception:
             self._drop(r)
@@ -468,23 +469,24 @@ class Tools(object):
         except Exception:
             pass
 
-    def _rough_on_leader(self, x, y, value, target, sign_type):
-        """вариант 3: линия-выноска инструментом (стрелка на поверхность, полка от (x, y) вправо)
+    def _rough_on_leader(self, x, y, value, target, sign_type, right=True):
+        """вариант 3: линия-выноска инструментом (стрелка на поверхность, полка от (x, y))
         и знак шероховатости инструментом, стоящий остриём на этой полке."""
-        if not self.leader(target[0], target[1], x, y, "\u00a0" * 11, quiet=True):
+        if not self.leader(target[0], target[1], x, y, "\u00a0" * 11, None, right, quiet=True):
             raise RuntimeError("выноска под знак не встала")
-        self._rough_plain(x + 3.0, y, value, 0.0, sign_type)
+        self._rough_plain(x + (3.0 if right else -24.0), y, value, 0.0, sign_type)
         return True
 
-    def rough(self, x, y, value, ang=0.0, sign_type=0, leader_to=None, manual_args=None):
+    def rough(self, x, y, value, ang=0.0, sign_type=0, leader_to=None, manual_args=None,
+              shelf_right=True):
         """знак шероховатости. без выноски — остриём в (x, y), ang — поворот знака;
         с выноской (leader_to = точка на поверхности) — знак на полке, полка начинается в (x, y)
-        и идёт вправо, стрелка в leader_to (ГОСТ 2.309: «на полке линии-выноски»)."""
+        и идёт вправо (shelf_right=False — влево), стрелка в leader_to (ГОСТ 2.309: «на полке линии-выноски»)."""
         errs = []
         if leader_to is None:
             ways = [lambda: self._rough_plain(x, y, value, ang, sign_type)]
         else:
-            ways = [lambda: self._rough_leader(x, y, value, leader_to, sign_type)]
+            ways = [lambda: self._rough_leader(x, y, value, leader_to, sign_type, shelf_right)]
         for way in ways:
             try:
                 return way()
@@ -497,7 +499,7 @@ class Tools(object):
                           value, " | ".join(errs)))
             self._rough_diag()
             try:
-                return self._rough_on_leader(x, y, value, leader_to, sign_type)
+                return self._rough_on_leader(x, y, value, leader_to, sign_type, shelf_right)
             except Exception:
                 errs.append(_last())
         self.warn("шероховатость «{}» через инструмент не вышла ({}) — нарисована линиями".format(
