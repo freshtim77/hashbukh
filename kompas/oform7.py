@@ -839,12 +839,14 @@ class Tools(object):
                 manual_args()
             return False
 
-    def half_diam(self, x, y0, y_end, value, manual_args=None):
-        """диаметр, видимый только в половине разреза: размер с обрывом (стрелка одна, линия заходит за ось)."""
+    def half_diam(self, x, y0, y_end, value, manual_args=None, base=None):
+        """диаметр, видимый только в половине разреза: размер с обрывом (стрелка одна, линия заходит за ось).
+        base — x образующей, если размер вынесен за контур: от неё КОМПАС сам тянет выносную."""
         d = None
+        xb = x if base is None else base
         try:
             d = self.sc.BreakLineDimensions.Add()
-            d.X1, d.Y1, d.X2, d.Y2, d.X3, d.Y3 = x, y0, x, y0, x, y_end
+            d.X1, d.Y1, d.X2, d.Y2, d.X3, d.Y3 = xb, y0, xb, y0, x, y_end
             t = self.api7.IDimensionText(d)
             t.Sign = 1                                   # Ø
             t.AutoNominalValue = False
@@ -990,14 +992,15 @@ def put_radius(T, d2, xc, yc, r, ang, shelf, under=None, right=True):
         T.radial(xc, yc, r, ang, under=under, shelf=shelf, shelf_right=right, manual_args=manual)
 
 
-def put_half_diam(T, d2, x, y0, y_end, value, small=False):
+def put_half_diam(T, d2, x, y0, y_end, value, base=None):
     """размер Ø с обрывом: стрелка в (x, y0), линия вертикально до (x, y_end), число вдоль линии слева.
-    small — место узкое: инструмент ставит число шрифтом 5 и стирает вокруг него линии чертежа,
-    поэтому рисуем сами, шрифтом 3,5."""
+    base — x, от которого тянуть выносную, если размер стоит сбоку от детали."""
     def manual():
         k = _k(T)
         up = 1 if y_end > y0 else -1
         d2.ksLineSeg(x, y0, x, y_end, 2)
+        if base is not None:
+            d2.ksLineSeg(base, y0, x + 2.0 * k, y0, 2)
         tip = [(x, y0), (x + 0.75 * k, y0 + up * 5 * k), (x, y0 + up * 4 * k), (x - 0.75 * k, y0 + up * 5 * k)]
         try:                                     # стрелка залитая, как у размеров КОМПАСа
             d2.ksColouring(0)
@@ -1008,10 +1011,10 @@ def put_half_diam(T, d2, x, y0, y_end, value, small=False):
             for a in (tip[1], tip[3]):
                 d2.ksLineSeg(x, y0, a[0], a[1], 2)
         d2.ksText(x - 1.8 * k, y0 + up * 5.4 * k, 90, H_NOTE, 1, 0, "@2~{:g}".format(value))
-    if T is None or small:
+    if T is None:
         manual()
     else:
-        T.half_diam(x, y0, y_end, value, manual_args=manual)
+        T.half_diam(x, y0, y_end, value, manual_args=manual, base=base)
 
 
 def put_rough(T, d2, x, y, value):

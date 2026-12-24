@@ -275,7 +275,7 @@ def dim_list():
         ("44", 0, R_S - CH, THREAD_L, R_S, THREAD_L / 2, 17, H, {}),
         ("M8", 30, R_S, 30, -R_S, 30, 0, V, {"prefix": "M"}),
         ("Ø16", X_C + CH, R_C, X_C + CH, -R_C, 51, 0, V, {"diam": True}),
-        ("Ø26", L - CH, R_H, L - CH, -R_H, 85, 0, V, {"diam": True}),
+        ("Ø26", X_H + CH, R_H, X_H + CH, -R_H, X_H - 4.0, 0, V, {"diam": True}),
         # фасок 1×45° на детали четыре: одна на стержне, одна на буртике и две на головке
         ("1x45 (стержень)", 0, -(R_S - CH), CH, -R_S, 6, -10, H, {"suffix": deg}),
         ("1x45 (буртик)", X_C, -(R_C - CH), X_C + CH, -R_C, X_C - 5, -12.5, H, {"suffix": deg}),
@@ -285,7 +285,7 @@ def dim_list():
 
 def signs(d2, T=None):
     """выноска рифления и шероховатость резьбы — инструментами из меню «Обозначения»."""
-    O.put_half_diam(T, d2, L - 1.5, -R_R, 2.0, 2 * R_R, small=True)       # Ø22 выточки: видна только в разрезе — размер с обрывом
+    O.put_half_diam(T, d2, L + 5.0, -R_R, 2.0, 2 * R_R, base=L)           # Ø22 выточки: видна только в разрезе — размер с обрывом, сбоку
     O.put_leader(T, d2, 67.5, R_H, 58.0, 26.5, KNURL_1, KNURL_2, right=False)
     if THREAD_ROUGH:
         O.put_rough(T, d2, 10.0, R_S, THREAD_ROUGH)
