@@ -1080,6 +1080,7 @@ def put_dims(api7, c, view, dims, warn, scale=1.0):
     """линейные размеры. dims — список (имя, x1, y1, x2, y2, x3, y3, "H"/"V", опции).
     опции: diam, prefix, suffix, under (строка под линией); shelf=(x, y) и right — надпись на полке;
     inside — стрелки внутрь, даже если зазор чуть меньше ARROW_OUT; fit — число между выносными, даже если тесно;
+    blank — размер без числа: КОМПАС не ставит его в узкий зазор, число пишется рядом через ksText;
     along — надпись вдоль размерной линии, сразу за наружной стрелкой (снизу или слева), как пишут на листе от руки.
     число, которое не влезает между выносными, само уходит на полку — см. dim_layout."""
     sc = api7.ISymbols2DContainer(view)
@@ -1098,6 +1099,9 @@ def put_dims(api7, c, view, dims, warn, scale=1.0):
             d.Orientation = orient[o]
             if opt:
                 t = api7.IDimensionText(d)
+                if opt.get("blank"):
+                    t.AutoNominalValue = False
+                    t.NominalText.Str = ""
                 if opt.get("diam"):
                     t.Sign = diam
                 if opt.get("prefix"):

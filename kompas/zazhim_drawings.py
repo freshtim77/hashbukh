@@ -248,7 +248,8 @@ def radius_10(d2, T):
 
 def angle_20(kompas, c, d2):
     """угловой размер 20° через API5: вершина (0, 15), между скосом и вертикалью."""
-    p = kompas.GetParamStruct(c.ko_ADimParam)            # у самого ksADimParam метода Init() нет
+    p = kompas.GetParamStruct(c.ko_ADimParam)
+    p.Init()
     s = p.GetSPar()
     s.Init()
     s.xc, s.yc = 0.0, H_BEVEL

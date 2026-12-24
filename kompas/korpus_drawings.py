@@ -68,7 +68,7 @@ SCALE_TXT = "1:1"
 DEVELOPER = "Овчаренко Т.Д."
 CHECKER = "Савченко Н.В."
 GROUP = "Гр. 2210"
-MASS = "0,68"                  # кг, посчитано по размерам, плотность 7,85 г/см3
+MASS = "0,69"                  # кг, посчитано по размерам, плотность 7,85 г/см3
 PIN_ROUGH = "Ra 1,6"           # отверстия Ø5: в них забивают штифты
 BORE_ROUGH = "Ra 3,2"          # Ø20: в нём ходит зажим. 3,2 здесь и ниже — типовые, на листе их не было;
 THREAD_ROUGH = "Ra 3,2"        # резьба M8 и M6          знак не нужен — поставь ""
@@ -193,6 +193,7 @@ def front_view(d2, T=None):
     d2.ksLineSeg(XB, AY - RB, XB, AY + RB, 1)    # переход Ø20 -> конус
     d2.ksLineSeg(XK, AY - RM_MAJ, XK, AY + RM_MAJ, 1)   # конус -> Ø8
     d2.ksLineSeg(XM, AY - RM_MAJ, XM, AY + RM_MAJ, 1)   # граница резьбы M8
+    d2.ksText(XM + 0.2, -10.5, 0, 5.0, 0.65, 0, "4")    # длина резьбы: КОМПАС сам уводит число из узкого зазора
     d2.ksLineSeg(XM, AY - RM_MAJ, L, AY - RM_MAJ, 2)    # наружный диаметр M8 — тонкая
     d2.ksLineSeg(XM, AY + RM_MAJ, L, AY + RM_MAJ, 2)
     d2.ksLineSeg(L, AY - RM, L, AY + RM, 1)      # край M8 на правом торце
@@ -225,7 +226,7 @@ def front_view(d2, T=None):
         # снизу
         ("5", 0, 0, X0, AY - RB, X0 / 2, -12, H, {}),
         ("32", X0, AY - RB, XB, AY - RB, (X0 + XB) / 2, -12, H, {}),
-        ("4", XM, AY - RM_MAJ, L, 0, (XM + L) / 2, -12, H, {"fit": True}),         # число — между выносными: справа его зачеркнули
+        ("4", XM, AY - RM_MAJ, L, 0, (XM + L) / 2, -12, H, {"fit": True, "blank": True}),      # число — между выносными, см. выше: справа его зачеркнули
     ]
 
 
